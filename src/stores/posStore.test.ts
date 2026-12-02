@@ -1,0 +1,194 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { db, type Product } from '../db/schema';
+import { calculateCartTotals, usePosStore } from './posStore';
+
+const product: Product = {
+  id: 'coffee',
+  name: 'Coffee',
+  sku: 'COF-001',
+  categoryId: 'drinks',
+  price: 100,
+  cost: 40,
+  stock: 5,
+  lowStockThreshold: 1,
+  trackStock: true,
+  variants: [{ id: 'large', name: 'Large', priceDelta: 20 }],
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  syncStatus: 'synced',
+};
+
+function resetStore() {
+  usePosStore.setState({
+    items: [],
+    orderDiscountAmount: 0,
+    orderNote: '',
+    activeTicketId: null,
+    activeTicketLabel: '',
+    lastCompletedTransaction: null,
+  });
+}
+
+describe('POS cart and checkout logic', () => {
+  beforeEach(async () => {
+    await db.delete();
+    await db.open();
+    resetStore();
+  });
+
+  it('adds product variants and modifiers as distinct cart lines', () => {
+    const add = usePosStore.getState().addToCart;
+    add(product, product.variants[0], { id: 'oat', name: 'Oat milk', price: 5 });
+    add(product, product.variants[0], { id: 'oat', name: 'Oat milk', price: 5 });
+    add(product);
+
+    const items = usePosStore.getState().items;
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      productId: 'coffee',
+      variantName: 'Large',
+      modifierName: 'Oat milk',
+      unitPrice: 125,
+      qty: 2,
+    });
+    expect(items[1]).toMatchObject({ unitPrice: 100, qty: 1 });
+  });
+
+  it('rounds each quantities to integers and weight quantities to three decimals', () => {
+    const add = usePosStore.getState().addToCart;
+    add(product, undefined, undefined, 2.7);
+    const eachLine = usePosStore.getState().items[0];
+    expect(eachLine.qty).toBe(3);
+
+    usePosStore.getState().setItemQty(eachLine.lineId, 0);
+    const weightProduct = { ...product, id: 'rice', soldBy: 'weight' as const };
+    add(weightProduct, undefined, undefined, 0.12356);
+    expect(usePosStore.getState().items[0].qty).toBe(0.124);
+  });
+
+  it('clamps line and order discounts and rounds tax on the discounted amount', () => {
+    usePosStore.getState().addToCart(product, undefined, undefined, 2);
+    const lineId = usePosStore.getState().items[0].lineId;
+    usePosStore.getState().setItemDiscount(lineId, 500);
+    usePosStore.getState().setOrderDiscount(500);
+
+    expect(usePosStore.getState().items[0].discountAmount).toBe(200);
+    expect(
+      calculateCartTotals(usePosStore.getState().items, 500, 0.1)
+    ).toMatchObject({
+      grossItemsTotal: 200,
+      itemDiscountsTotal: 200,
+      subtotal: 0,
+      clampedOrderDiscount: 0,
+      discountTotal: 200,
+      taxAmount: 0,
+      total: 0,
+      totalCost: 80,
+    });
+
+    const discountedTotals = calculateCartTotals(
+      [{ ...usePosStore.getState().items[0], discountAmount: 20 }],
+      30,
+      0.1
+    );
+    expect(discountedTotals).toMatchObject({
+      subtotal: 180,
+      discountTotal: 50,
+      taxAmount: 15,
+      total: 165,
+    });
+  });
+
+  it('updates, removes and clears cart state safely', () => {
+    usePosStore.getState().addToCart(product);
+    const lineId = usePosStore.getState().items[0].lineId;
+    usePosStore.getState().updateQty(lineId, -1);
+    expect(usePosStore.getState().items).toHaveLength(0);
+
+    usePosStore.getState().addToCart(product);
+    usePosStore.getState().setOrderDiscount(25);
+    usePosStore.getState().setOrderNote('Takeaway');
+    usePosStore.getState().clearCart();
+    expect(usePosStore.getState()).toMatchObject({
+      items: [],
+      orderDiscountAmount: 0,
+      orderNote: '',
+      activeTicketId: null,
+      activeTicketLabel: '',
+    });
+  });
+
+  it('saves, reloads and deletes open tickets with sync queue entries', async () => {
+    usePosStore.getState().addToCart(product);
+    usePosStore.getState().setOrderNote('No sugar');
+    const ticket = await usePosStore.getState().saveAsOpenTicket('  Table 4  ');
+
+    expect(ticket?.label).toBe('Table 4');
+    expect(usePosStore.getState().items).toHaveLength(0);
+    expect(await db.openTickets.get(ticket!.id)).toMatchObject({
+      label: 'Table 4',
+      note: 'No sugar',
+    });
+    expect(await db.syncQueue.count()).toBe(1);
+
+    usePosStore.getState().loadOpenTicket(ticket!);
+    expect(usePosStore.getState()).toMatchObject({
+      activeTicketId: ticket!.id,
+      activeTicketLabel: 'Table 4',
+      orderNote: 'No sugar',
+    });
+
+    await usePosStore.getState().deleteOpenTicket(ticket!.id);
+    expect(await db.openTickets.get(ticket!.id)).toBeUndefined();
+    expect(usePosStore.getState().activeTicketId).toBeNull();
+    expect(await db.syncQueue.where('action').equals('delete').count()).toBe(1);
+  });
+
+  it('does not save an empty cart as an open ticket', async () => {
+    await expect(usePosStore.getState().saveAsOpenTicket()).resolves.toBeNull();
+    expect(await db.openTickets.count()).toBe(0);
+    expect(await db.syncQueue.count()).toBe(0);
+  });
+
+  it('rejects empty checkout without writing a transaction', async () => {
+    await expect(
+      usePosStore.getState().checkout({ payments: [] })
+    ).rejects.toThrow('Keranjang masih kosong.');
+    expect(await db.transactions.count()).toBe(0);
+  });
+
+  it('checks out with tax, updates tracked stock and queues transaction changes', async () => {
+    await db.products.add(product);
+    usePosStore.getState().addToCart(product, undefined, undefined, 2);
+    usePosStore.getState().setItemDiscount(
+      usePosStore.getState().items[0].lineId,
+      10
+    );
+    const transaction = await usePosStore.getState().checkout({
+      payments: [{ method: 'cash', amount: 209, tenderedAmount: 220, changeAmount: 11 }],
+      taxRate: 0.1,
+      note: 'Paid at counter',
+    });
+
+    expect(transaction).toMatchObject({
+      subtotal: 190,
+      discountTotal: 10,
+      taxAmount: 19,
+      total: 209,
+      totalCost: 80,
+      note: 'Paid at counter',
+      status: 'completed',
+    });
+    expect(transaction.receiptNo).toMatch(/^TRX-\d{6}-\d{4}$/);
+    expect(await db.products.get('coffee')).toMatchObject({
+      stock: 3,
+      syncStatus: 'pending',
+    });
+    expect(await db.transactions.get(transaction.id)).toEqual(transaction);
+    expect(await db.syncQueue.count()).toBe(2);
+    expect(usePosStore.getState()).toMatchObject({
+      items: [],
+      orderDiscountAmount: 0,
+      lastCompletedTransaction: transaction,
+    });
+  });
+});

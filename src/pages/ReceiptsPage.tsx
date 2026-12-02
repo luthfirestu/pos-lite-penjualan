@@ -1,0 +1,431 @@
+import { useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Receipt, RotateCcw, X, Search, Download } from 'lucide-react';
+import {
+  db,
+  type Product,
+  type TransactionRecord,
+} from '../db/schema';
+
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function formatPurchasedItemsSummary(trx: TransactionRecord): string {
+  return trx.items
+    .map((item) => {
+      const variantPart = item.variantName ? ` (${item.variantName})` : '';
+      return `${item.productName}${variantPart} x${item.qty}`;
+    })
+    .join(', ');
+}
+
+export function ReceiptsPage() {
+  const [searchReceipt, setSearchReceipt] = useState('');
+  const [selectedTrx, setSelectedTrx] = useState<TransactionRecord | null>(
+    null
+  );
+  const [refundingId, setRefundingId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const transactions =
+    useLiveQuery(async () => {
+      const all = await db.transactions.orderBy('createdAt').reverse().toArray();
+      return all.filter((t) => !t.isDeleted);
+    }, []) ?? [];
+
+  const filtered = useMemo(() => {
+    const q = searchReceipt.trim().toLowerCase();
+    if (!q) return transactions;
+    return transactions.filter(
+      (t) =>
+        t.receiptNo.toLowerCase().includes(q) ||
+        t.items.some((i) => i.productName.toLowerCase().includes(q))
+    );
+  }, [transactions, searchReceipt]);
+
+  const handleExportExcel = async () => {
+    if (filtered.length === 0 || exporting) return;
+    setExporting(true);
+
+    try {
+      const { buildExcelWorkbook, downloadExcelWorkbook } = await import(
+        '../services/excelExport'
+      );
+      const receiptsRows = filtered.map((trx) => {
+        const totalQty = trx.items.reduce((sum, item) => sum + item.qty, 0);
+        return {
+          'Receipt No.': trx.receiptNo,
+          'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
+          'Items Purchased': formatPurchasedItemsSummary(trx),
+          'Total Qty': totalQty,
+          Payment: trx.payments.map((p) => p.method.toUpperCase()).join(', '),
+          Subtotal: trx.subtotal,
+          Discount: trx.discountTotal,
+          Tax: trx.taxAmount,
+          Total: trx.total,
+          Status: trx.status === 'refunded' ? 'Refunded' : 'Completed',
+          Note: trx.note ?? '',
+        };
+      });
+
+      const lineItemsRows = filtered.flatMap((trx) =>
+        trx.items.map((item) => {
+          const lineTotal = Math.max(
+            0,
+            item.unitPrice * item.qty - item.discountAmount
+          );
+          return {
+            'Receipt No.': trx.receiptNo,
+            'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
+            Status: trx.status === 'refunded' ? 'Refunded' : 'Completed',
+            'Item Name': item.productName,
+            Variant: item.variantName ?? '-',
+            Qty: item.qty,
+            'Unit Price': item.unitPrice,
+            Discount: item.discountAmount,
+            'Line Total': lineTotal,
+          };
+        })
+      );
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const workbook = buildExcelWorkbook([
+        {
+          name: 'Receipts',
+          columns: [
+            { header: 'Receipt No.', width: 22 },
+            { header: 'Date & Time', width: 22 },
+            { header: 'Items Purchased', width: 45 },
+            { header: 'Total Qty', width: 12 },
+            { header: 'Payment', width: 14 },
+            { header: 'Subtotal', width: 14 },
+            { header: 'Discount', width: 14 },
+            { header: 'Tax', width: 12 },
+            { header: 'Total', width: 16 },
+            { header: 'Status', width: 14 },
+            { header: 'Note', width: 24 },
+          ],
+          rows: receiptsRows,
+        },
+        {
+          name: 'Purchased Items',
+          columns: [
+            { header: 'Receipt No.', width: 22 },
+            { header: 'Date & Time', width: 22 },
+            { header: 'Status', width: 14 },
+            { header: 'Item Name', width: 28 },
+            { header: 'Variant', width: 18 },
+            { header: 'Qty', width: 10 },
+            { header: 'Unit Price', width: 14 },
+            { header: 'Discount', width: 14 },
+            { header: 'Line Total', width: 16 },
+          ],
+          rows: lineItemsRows,
+        },
+      ]);
+      await downloadExcelWorkbook(workbook, `receipts-${dateStamp}.xlsx`);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unexpected export error.';
+      window.alert(`Failed to export receipts: ${message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleFullRefund = async (trx: TransactionRecord) => {
+    if (trx.status === 'refunded' || refundingId) return;
+    setRefundingId(trx.id);
+
+    try {
+      const now = new Date().toISOString();
+
+      await db.transaction(
+        'rw',
+        [db.transactions, db.products, db.syncQueue],
+        async () => {
+          const refundedTrx: TransactionRecord = {
+            ...trx,
+            status: 'refunded',
+            refundedAmount: trx.total,
+            updatedAt: now,
+            syncStatus: 'pending',
+          };
+
+          await db.transactions.put(refundedTrx);
+          await db.syncQueue.add({
+            entity: 'transactions',
+            entityId: refundedTrx.id,
+            action: 'upsert',
+            payload: refundedTrx,
+            status: 'pending',
+            updatedAt: now,
+            createdAt: now,
+          });
+
+          const qtyByProduct = new Map<string, number>();
+          for (const item of trx.items) {
+            qtyByProduct.set(
+              item.productId,
+              (qtyByProduct.get(item.productId) ?? 0) + item.qty
+            );
+          }
+
+          for (const [productId, restoredQty] of qtyByProduct.entries()) {
+            const product = await db.products.get(productId);
+            if (!product || !product.trackStock) continue;
+
+            const updatedProduct: Product = {
+              ...product,
+              stock: product.stock + restoredQty,
+              updatedAt: now,
+              syncStatus: 'pending',
+            };
+
+            await db.products.put(updatedProduct);
+            await db.syncQueue.add({
+              entity: 'products',
+              entityId: updatedProduct.id,
+              action: 'upsert',
+              payload: updatedProduct,
+              status: 'pending',
+              updatedAt: now,
+              createdAt: now,
+            });
+          }
+        }
+      );
+
+      if (selectedTrx?.id === trx.id) {
+        setSelectedTrx({
+          ...trx,
+          status: 'refunded',
+          refundedAmount: trx.total,
+        });
+      }
+    } finally {
+      setRefundingId(null);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2">
+          <Receipt className="h-5 w-5 text-emerald-600" />
+          <h1 className="text-lg font-bold text-slate-900">Receipts</h1>
+        </div>
+
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchReceipt}
+              onChange={(e) => setSearchReceipt(e.target.value)}
+              placeholder="Search receipt no. or item..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={filtered.length === 0 || exporting}
+            onClick={handleExportExcel}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500">
+              <th className="px-4 py-3">Receipt No.</th>
+              <th className="px-4 py-3">Date &amp; Time</th>
+              <th className="px-4 py-3">Purchased Items</th>
+              <th className="px-4 py-3">Payment</th>
+              <th className="px-4 py-3">Total</th>
+              <th className="px-4 py-3">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                  No receipts recorded yet.
+                </td>
+              </tr>
+            ) : (
+              filtered.map((trx) => {
+                const totalQty = trx.items.reduce((s, i) => s + i.qty, 0);
+                return (
+                  <tr
+                    key={trx.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedTrx(trx)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedTrx(trx);
+                      }
+                    }}
+                    className="cursor-pointer transition hover:bg-emerald-50/40 active:bg-slate-100/70"
+                  >
+                    <td className="px-4 py-3 font-semibold text-slate-900">
+                      {trx.receiptNo}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {new Date(trx.createdAt).toLocaleString('id-ID')}
+                    </td>
+                    <td className="max-w-xs px-4 py-3 text-slate-700">
+                      <p className="line-clamp-2 font-medium text-slate-800">
+                        {formatPurchasedItemsSummary(trx)}
+                      </p>
+                      <span className="text-[11px] text-slate-400">
+                        {totalQty} {totalQty === 1 ? 'item' : 'items'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 uppercase text-slate-600">
+                      {trx.payments.map((p) => p.method).join(', ')}
+                    </td>
+                    <td className="px-4 py-3 font-bold text-emerald-700">
+                      {formatCurrency(trx.total)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          trx.status === 'refunded'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {trx.status === 'refunded' ? 'Refunded' : 'Completed'}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Receipt Detail Modal */}
+      {selectedTrx && (
+        <div
+          onClick={() => setSelectedTrx(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {selectedTrx.receiptNo}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {new Date(selectedTrx.createdAt).toLocaleString('id-ID')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTrx(null)}
+                aria-label="Close receipt"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 space-y-2 text-xs">
+              {selectedTrx.items.map((item) => (
+                <div key={item.lineId} className="flex justify-between gap-2">
+                  <span className="text-slate-700">
+                    {item.productName}{' '}
+                    {item.variantName ? `(${item.variantName})` : ''} x{item.qty}
+                  </span>
+                  <span className="font-semibold text-slate-900">
+                    {formatCurrency(
+                      Math.max(0, item.unitPrice * item.qty - item.discountAmount)
+                    )}
+                  </span>
+                </div>
+              ))}
+
+              <div className="space-y-1 border-t border-slate-200 pt-2">
+                <div className="flex justify-between text-slate-600">
+                  <span>Subtotal</span>
+                  <span>{formatCurrency(selectedTrx.subtotal)}</span>
+                </div>
+                {selectedTrx.discountTotal > 0 && (
+                  <div className="flex justify-between text-rose-600">
+                    <span>Discount</span>
+                    <span>-{formatCurrency(selectedTrx.discountTotal)}</span>
+                  </div>
+                )}
+                {selectedTrx.taxAmount > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Tax</span>
+                    <span>{formatCurrency(selectedTrx.taxAmount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-bold text-slate-900">
+                  <span>Total</span>
+                  <span>{formatCurrency(selectedTrx.total)}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                <span className="uppercase">
+                  {selectedTrx.payments.map((p) => p.method).join(', ')}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-semibold ${
+                    selectedTrx.status === 'refunded'
+                      ? 'bg-rose-100 text-rose-700'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {selectedTrx.status === 'refunded' ? 'Refunded' : 'Completed'}
+                </span>
+              </div>
+
+              {selectedTrx.status !== 'refunded' && (
+                <div className="pt-3">
+                  <button
+                    type="button"
+                    disabled={refundingId === selectedTrx.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleFullRefund(selectedTrx);
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>
+                      {refundingId === selectedTrx.id
+                        ? 'Processing Refund...'
+                        : 'Refund'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

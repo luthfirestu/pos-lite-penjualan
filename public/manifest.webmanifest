@@ -1,0 +1,19 @@
+{
+  "name": "POS Lite Penjualan",
+  "short_name": "POS Kasir",
+  "description": "Aplikasi Point of Sale offline-first untuk kasir, shift, stok, dan laporan.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "/vite.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

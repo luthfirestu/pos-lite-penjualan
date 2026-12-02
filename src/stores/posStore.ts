@@ -1,0 +1,437 @@
+import { create } from 'zustand';
+import {
+  db,
+  type CartItem,
+  type ModifierOption,
+  type OpenTicket,
+  type PaymentEntry,
+  type Product,
+  type ProductVariant,
+  type TransactionRecord,
+} from '../db/schema';
+
+interface CheckoutInput {
+  payments: PaymentEntry[];
+  taxRate?: number;
+  note?: string;
+  shiftId?: string;
+  customerId?: string;
+}
+
+interface PosState {
+  items: CartItem[];
+  orderDiscountAmount: number;
+  orderNote: string;
+  activeTicketId: string | null;
+  activeTicketLabel: string;
+  lastCompletedTransaction: TransactionRecord | null;
+
+  addToCart: (
+    product: Product,
+    variant?: ProductVariant,
+    modifier?: ModifierOption,
+    customQty?: number
+  ) => void;
+  updateQty: (lineId: string, delta: number) => void;
+  setItemQty: (lineId: string, qty: number) => void;
+  setItemDiscount: (lineId: string, discountAmount: number) => void;
+  setItemNote: (lineId: string, note: string) => void;
+  removeItem: (lineId: string) => void;
+  setOrderDiscount: (amount: number) => void;
+  setOrderNote: (note: string) => void;
+  setActiveTicketLabel: (label: string) => void;
+  clearCart: () => void;
+
+  saveAsOpenTicket: (label?: string) => Promise<OpenTicket | null>;
+  loadOpenTicket: (ticket: OpenTicket) => void;
+  deleteOpenTicket: (ticketId: string) => Promise<void>;
+
+  checkout: (input: CheckoutInput) => Promise<TransactionRecord>;
+  clearLastTransaction: () => void;
+}
+
+function generateId(prefix: string): string {
+  const randomPart =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${Date.now()}-${randomPart}`;
+}
+
+function generateReceiptNo(): string {
+  const now = new Date();
+  const y = now.getFullYear().toString().slice(-2);
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `TRX-${y}${m}${d}-${rand}`;
+}
+
+function roundToThreeDecimals(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
+export function calculateCartTotals(
+  items: CartItem[],
+  orderDiscountAmount: number,
+  taxRate = 0
+) {
+  const grossItemsTotal = items.reduce(
+    (sum, item) => sum + item.unitPrice * item.qty,
+    0
+  );
+  const itemDiscountsTotal = items.reduce(
+    (sum, item) => sum + Math.max(0, item.discountAmount),
+    0
+  );
+  const subtotalAfterItemDiscount = Math.max(
+    0,
+    grossItemsTotal - itemDiscountsTotal
+  );
+  const clampedOrderDiscount = Math.min(
+    Math.max(0, orderDiscountAmount),
+    subtotalAfterItemDiscount
+  );
+  const taxableAmount = Math.max(
+    0,
+    subtotalAfterItemDiscount - clampedOrderDiscount
+  );
+  const taxAmount = Math.round(taxableAmount * taxRate);
+  const total = taxableAmount + taxAmount;
+  const totalCost = items.reduce(
+    (sum, item) => sum + item.unitCost * item.qty,
+    0
+  );
+
+  return {
+    grossItemsTotal,
+    itemDiscountsTotal,
+    discountTotal: itemDiscountsTotal + clampedOrderDiscount,
+    clampedOrderDiscount,
+    subtotal: subtotalAfterItemDiscount,
+    taxAmount,
+    total,
+    totalCost,
+  };
+}
+
+export const usePosStore = create<PosState>((set, get) => ({
+  items: [],
+  orderDiscountAmount: 0,
+  orderNote: '',
+  activeTicketId: null,
+  activeTicketLabel: '',
+  lastCompletedTransaction: null,
+
+  addToCart: (product, variant, modifier, customQty) => {
+    const unitPrice =
+      product.price + (variant?.priceDelta ?? 0) + (modifier?.price ?? 0);
+    const lineId = [
+      product.id,
+      variant?.id ?? 'base',
+      modifier?.id ?? 'nomod',
+    ].join('__');
+    const isWeight = (product.soldBy ?? 'each') === 'weight';
+    const rawQty = customQty !== undefined && customQty > 0 ? customQty : 1;
+    const qtyToAdd = isWeight ? roundToThreeDecimals(rawQty) : Math.round(rawQty);
+
+    set((state) => {
+      const existing = state.items.find((i) => i.lineId === lineId);
+      if (existing) {
+        const nextQty =
+          existing.soldBy === 'weight'
+            ? roundToThreeDecimals(existing.qty + qtyToAdd)
+            : Math.round(existing.qty + qtyToAdd);
+        return {
+          items: state.items.map((i) =>
+            i.lineId === lineId ? { ...i, qty: nextQty } : i
+          ),
+        };
+      }
+
+      const newItem: CartItem = {
+        lineId,
+        productId: product.id,
+        productName: product.name,
+        variantId: variant?.id,
+        variantName: variant?.name,
+        modifierId: modifier?.id,
+        modifierName: modifier?.name,
+        unitPrice,
+        unitCost: product.cost,
+        qty: qtyToAdd,
+        soldBy: product.soldBy ?? 'each',
+        discountAmount: 0,
+      };
+
+      return { items: [...state.items, newItem] };
+    });
+  },
+
+  updateQty: (lineId, delta) => {
+    set((state) => {
+      const nextItems = state.items
+        .map((item) => {
+          if (item.lineId !== lineId) return item;
+          const nextQty =
+            item.soldBy === 'weight'
+              ? roundToThreeDecimals(item.qty + delta)
+              : Math.round(item.qty + delta);
+          return { ...item, qty: nextQty };
+        })
+        .filter((item) => item.qty > 0);
+      return { items: nextItems };
+    });
+  },
+
+  setItemQty: (lineId, qty) => {
+    set((state) => {
+      const target = state.items.find((i) => i.lineId === lineId);
+      const safeQty =
+        target?.soldBy === 'weight'
+          ? roundToThreeDecimals(qty)
+          : Math.round(qty);
+      if (safeQty <= 0) {
+        return { items: state.items.filter((i) => i.lineId !== lineId) };
+      }
+      return {
+        items: state.items.map((i) =>
+          i.lineId === lineId ? { ...i, qty: safeQty } : i
+        ),
+      };
+    });
+  },
+
+  setItemDiscount: (lineId, discountAmount) => {
+    set((state) => ({
+      items: state.items.map((i) => {
+        if (i.lineId !== lineId) return i;
+        const maxDiscount = i.unitPrice * i.qty;
+        return {
+          ...i,
+          discountAmount: Math.min(Math.max(0, discountAmount), maxDiscount),
+        };
+      }),
+    }));
+  },
+
+  setItemNote: (lineId, note) => {
+    set((state) => ({
+      items: state.items.map((i) =>
+        i.lineId === lineId ? { ...i, note } : i
+      ),
+    }));
+  },
+
+  removeItem: (lineId) => {
+    set((state) => ({
+      items: state.items.filter((i) => i.lineId !== lineId),
+    }));
+  },
+
+  setOrderDiscount: (amount) => {
+    set({ orderDiscountAmount: Math.max(0, amount) });
+  },
+
+  setOrderNote: (note) => {
+    set({ orderNote: note });
+  },
+
+  setActiveTicketLabel: (label) => {
+    set({ activeTicketLabel: label });
+  },
+
+  clearCart: () => {
+    set({
+      items: [],
+      orderDiscountAmount: 0,
+      orderNote: '',
+      activeTicketId: null,
+      activeTicketLabel: '',
+    });
+  },
+
+  saveAsOpenTicket: async (customLabel) => {
+    const {
+      items,
+      orderDiscountAmount,
+      orderNote,
+      activeTicketId,
+      activeTicketLabel,
+    } = get();
+    if (items.length === 0) return null;
+
+    const now = new Date().toISOString();
+    const ticketId = activeTicketId ?? generateId('tkt');
+    const label =
+      customLabel?.trim() ||
+      activeTicketLabel.trim() ||
+      `Pesanan ${now.slice(11, 16)}`;
+
+    const ticket: OpenTicket = {
+      id: ticketId,
+      label,
+      items,
+      discountAmount: orderDiscountAmount,
+      note: orderNote || undefined,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'pending',
+    };
+
+    await db.transaction('rw', db.openTickets, db.syncQueue, async () => {
+      await db.openTickets.put(ticket);
+      await db.syncQueue.add({
+        entity: 'openTickets',
+        entityId: ticket.id,
+        action: 'upsert',
+        payload: ticket,
+        status: 'pending',
+        updatedAt: now,
+        createdAt: now,
+      });
+    });
+
+    get().clearCart();
+    return ticket;
+  },
+
+  loadOpenTicket: (ticket) => {
+    set({
+      items: ticket.items,
+      orderDiscountAmount: ticket.discountAmount,
+      orderNote: ticket.note ?? '',
+      activeTicketId: ticket.id,
+      activeTicketLabel: ticket.label,
+    });
+  },
+
+  deleteOpenTicket: async (ticketId) => {
+    const now = new Date().toISOString();
+    await db.transaction('rw', db.openTickets, db.syncQueue, async () => {
+      await db.openTickets.delete(ticketId);
+      await db.syncQueue.add({
+        entity: 'openTickets',
+        entityId: ticketId,
+        action: 'delete',
+        payload: { id: ticketId, isDeleted: true, updatedAt: now },
+        status: 'pending',
+        updatedAt: now,
+        createdAt: now,
+      });
+    });
+
+    if (get().activeTicketId === ticketId) {
+      set({ activeTicketId: null, activeTicketLabel: '' });
+    }
+  },
+
+  checkout: async ({ payments, taxRate = 0, note, shiftId, customerId }) => {
+    const { items, orderDiscountAmount, orderNote, activeTicketId } = get();
+    if (items.length === 0) {
+      throw new Error('Keranjang masih kosong.');
+    }
+
+    const totals = calculateCartTotals(items, orderDiscountAmount, taxRate);
+    const now = new Date().toISOString();
+    const transactionId = generateId('trx');
+
+    const transactionRecord: TransactionRecord = {
+      id: transactionId,
+      receiptNo: generateReceiptNo(),
+      shiftId,
+      customerId,
+      items,
+      subtotal: totals.subtotal,
+      discountTotal: totals.discountTotal,
+      taxAmount: totals.taxAmount,
+      total: totals.total,
+      totalCost: totals.totalCost,
+      payments,
+      status: 'completed',
+      refundedAmount: 0,
+      note: (note ?? orderNote) || undefined,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'pending',
+    };
+
+    const qtyByProduct = new Map<string, number>();
+    for (const item of items) {
+      qtyByProduct.set(
+        item.productId,
+        (qtyByProduct.get(item.productId) ?? 0) + item.qty
+      );
+    }
+
+    await db.transaction(
+      'rw',
+      [db.transactions, db.products, db.openTickets, db.syncQueue],
+      async () => {
+        await db.transactions.add(transactionRecord);
+
+        await db.syncQueue.add({
+          entity: 'transactions',
+          entityId: transactionRecord.id,
+          action: 'upsert',
+          payload: transactionRecord,
+          status: 'pending',
+          updatedAt: now,
+          createdAt: now,
+        });
+
+        for (const [productId, soldQty] of qtyByProduct.entries()) {
+          const product = await db.products.get(productId);
+          if (!product) continue;
+
+          const updatedProduct: Product = {
+            ...product,
+            stock: product.trackStock
+              ? Math.max(0, roundToThreeDecimals(product.stock - soldQty))
+              : product.stock,
+            updatedAt: now,
+            syncStatus: 'pending',
+          };
+
+          await db.products.put(updatedProduct);
+
+          await db.syncQueue.add({
+            entity: 'products',
+            entityId: updatedProduct.id,
+            action: 'upsert',
+            payload: updatedProduct,
+            status: 'pending',
+            updatedAt: now,
+            createdAt: now,
+          });
+        }
+
+        if (activeTicketId) {
+          await db.openTickets.delete(activeTicketId);
+          await db.syncQueue.add({
+            entity: 'openTickets',
+            entityId: activeTicketId,
+            action: 'delete',
+            payload: { id: activeTicketId, isDeleted: true, updatedAt: now },
+            status: 'pending',
+            updatedAt: now,
+            createdAt: now,
+          });
+        }
+      }
+    );
+
+    set({
+      items: [],
+      orderDiscountAmount: 0,
+      orderNote: '',
+      activeTicketId: null,
+      activeTicketLabel: '',
+      lastCompletedTransaction: transactionRecord,
+    });
+
+    return transactionRecord;
+  },
+
+  clearLastTransaction: () => set({ lastCompletedTransaction: null }),
+}));

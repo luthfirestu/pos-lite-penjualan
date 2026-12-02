@@ -1,0 +1,583 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  Search,
+  Barcode,
+  Layers,
+  AlertTriangle,
+  X,
+  Minus,
+  Plus,
+  Package,
+} from 'lucide-react';
+import {
+  db,
+  type PosShape,
+  type Product,
+  type ProductVariant,
+  type SoldBy,
+} from '../../db/schema';
+import { usePosStore } from '../../stores/posStore';
+
+interface ProductGridProps {
+  selectedCategoryId?: string;
+}
+
+function getShapeBoxStyle(shape?: PosShape): {
+  width: string;
+  height: string;
+  borderRadius: string;
+} {
+  switch (shape) {
+    case 'circle':
+      return { width: '44px', height: '44px', borderRadius: '9999px' };
+    case 'pill':
+      return { width: '56px', height: '44px', borderRadius: '9999px' };
+    case 'square':
+      return { width: '44px', height: '44px', borderRadius: '4px' };
+    case 'rounded':
+    default:
+      return { width: '44px', height: '44px', borderRadius: '12px' };
+  }
+}
+
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function roundToThreeDecimals(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
+function formatQtyDisplay(qty: number, soldBy: SoldBy): string {
+  if (soldBy === 'weight') {
+    return String(roundToThreeDecimals(qty));
+  }
+  return String(Math.max(0, Math.round(qty)));
+}
+
+function sanitizeQtyInput(raw: string, soldBy: SoldBy): string {
+  if (raw === '') return '';
+
+  if (soldBy === 'weight') {
+    const normalized = raw.replace(',', '.').replace(/[^0-9.]/g, '');
+    if (!normalized) return '';
+    const [intPart, ...decParts] = normalized.split('.');
+    const cleanInt = intPart.replace(/^0+(?=\d)/, '') || '0';
+    if (decParts.length === 0) return cleanInt;
+    const cleanDec = decParts.join('').slice(0, 3);
+    return `${cleanInt}.${cleanDec}`;
+  }
+
+  const digitsOnly = raw.replace(/[^0-9]/g, '');
+  if (!digitsOnly) return '';
+  return digitsOnly.replace(/^0+(?=\d)/, '') || '0';
+}
+
+export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
+  const addToCart = usePosStore((state) => state.addToCart);
+  const updateQty = usePosStore((state) => state.updateQty);
+  const removeItem = usePosStore((state) => state.removeItem);
+  const cartItems = usePosStore((state) => state.items);
+
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [variantModalProduct, setVariantModalProduct] = useState<Product | null>(
+    null
+  );
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  const editingIdsRef = useRef<Set<string>>(new Set());
+
+  const categories = useLiveQuery(async () => {
+    const all = await db.categories.toArray();
+    return all
+      .filter((c) => !c.isDeleted)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, []);
+
+  const products = useLiveQuery(async () => {
+    const all = await db.products.toArray();
+    return all.filter((p) => !p.isDeleted);
+  }, []);
+
+  const categoryMap = useMemo(() => {
+    const map = new Map<string, { name: string; color: string }>();
+    for (const cat of categories ?? []) {
+      map.set(cat.id, { name: cat.name, color: cat.color });
+    }
+    return map;
+  }, [categories]);
+
+  const cartQtyByProduct = useMemo(() => {
+    const map = new Map<string, { qty: number; lineIds: string[] }>();
+    for (const item of cartItems) {
+      const existing = map.get(item.productId);
+      if (existing) {
+        existing.qty += item.qty;
+        existing.lineIds.push(item.lineId);
+      } else {
+        map.set(item.productId, { qty: item.qty, lineIds: [item.lineId] });
+      }
+    }
+    return map;
+  }, [cartItems]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (products ?? []).filter((product) => {
+      const matchesCategory =
+        selectedCategoryId === 'all' || product.categoryId === selectedCategoryId;
+
+      if (!matchesCategory) return false;
+      if (!q) return true;
+
+      const matchesName = product.name.toLowerCase().includes(q);
+      const matchesSku = product.sku.toLowerCase().includes(q);
+      const matchesBarcode = (product.barcode ?? '').toLowerCase().includes(q);
+
+      return matchesName || matchesSku || matchesBarcode;
+    });
+  }, [products, selectedCategoryId, searchQuery]);
+
+  useEffect(() => {
+    setQtyDrafts((prev) => {
+      const next: Record<string, string> = { ...prev };
+      for (const product of filteredProducts) {
+        if (editingIdsRef.current.has(product.id)) continue;
+        const soldBy: SoldBy = product.soldBy ?? 'each';
+        const qty = cartQtyByProduct.get(product.id)?.qty ?? 0;
+        next[product.id] = formatQtyDisplay(qty, soldBy);
+      }
+      return next;
+    });
+  }, [filteredProducts, cartQtyByProduct]);
+
+  const handleProductClick = (product: Product) => {
+    if (product.trackStock && product.stock <= 0) {
+      return;
+    }
+
+    if (product.variants && product.variants.length > 0) {
+      setVariantModalProduct(product);
+      return;
+    }
+
+    addToCart(product);
+  };
+
+  const applyDirectQty = (product: Product, rawTarget: number) => {
+    const soldBy: SoldBy = product.soldBy ?? 'each';
+    const targetQty =
+      soldBy === 'weight'
+        ? Math.max(0, roundToThreeDecimals(rawTarget))
+        : Math.max(0, Math.round(rawTarget));
+
+    const latestCart = usePosStore.getState().items;
+    const matchingLines = latestCart.filter((i) => i.productId === product.id);
+    const currentQty = matchingLines.reduce((sum, l) => sum + l.qty, 0);
+
+    if (targetQty <= 0) {
+      for (const line of matchingLines) {
+        removeItem(line.lineId);
+      }
+      setQtyDrafts((prev) => ({ ...prev, [product.id]: '0' }));
+      return;
+    }
+
+    if (matchingLines.length === 0) {
+      addToCart(product);
+      const afterAdd = usePosStore.getState().items;
+      const createdLine = [...afterAdd]
+        .reverse()
+        .find((i) => i.productId === product.id);
+      if (createdLine && createdLine.qty !== targetQty) {
+        const delta =
+          soldBy === 'weight'
+            ? roundToThreeDecimals(targetQty - createdLine.qty)
+            : Math.round(targetQty - createdLine.qty);
+        updateQty(createdLine.lineId, delta);
+      }
+    } else {
+      const targetLine = matchingLines[matchingLines.length - 1];
+      const delta =
+        soldBy === 'weight'
+          ? roundToThreeDecimals(targetQty - currentQty)
+          : Math.round(targetQty - currentQty);
+      if (delta !== 0) {
+        updateQty(targetLine.lineId, delta);
+      }
+    }
+
+    setQtyDrafts((prev) => ({
+      ...prev,
+      [product.id]: formatQtyDisplay(targetQty, soldBy),
+    }));
+  };
+
+  const handleDecrement = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    product: Product
+  ) => {
+    e.stopPropagation();
+    const soldBy: SoldBy = product.soldBy ?? 'each';
+    const step = soldBy === 'weight' ? 0.5 : 1;
+    const latestCart = usePosStore.getState().items;
+    const matchingLines = latestCart.filter((i) => i.productId === product.id);
+    if (matchingLines.length === 0) return;
+
+    const targetLine = matchingLines[matchingLines.length - 1];
+    const nextLineQty =
+      soldBy === 'weight'
+        ? roundToThreeDecimals(targetLine.qty - step)
+        : Math.round(targetLine.qty - step);
+
+    if (nextLineQty > 0) {
+      updateQty(targetLine.lineId, -step);
+    } else {
+      removeItem(targetLine.lineId);
+    }
+  };
+
+  const handleIncrement = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    product: Product
+  ) => {
+    e.stopPropagation();
+    if (product.trackStock && product.stock <= 0) return;
+
+    if (product.variants && product.variants.length > 0) {
+      setVariantModalProduct(product);
+      return;
+    }
+
+    const soldBy: SoldBy = product.soldBy ?? 'each';
+    const step = soldBy === 'weight' ? 0.5 : 1;
+    const latestCart = usePosStore.getState().items;
+    const existingLine = latestCart.find((i) => i.productId === product.id);
+    if (existingLine) {
+      updateQty(existingLine.lineId, step);
+    } else {
+      addToCart(product);
+      const afterAdd = usePosStore.getState().items;
+      const createdLine = [...afterAdd]
+        .reverse()
+        .find((i) => i.productId === product.id);
+      if (createdLine && createdLine.qty !== step) {
+        const delta =
+          soldBy === 'weight'
+            ? roundToThreeDecimals(step - createdLine.qty)
+            : Math.round(step - createdLine.qty);
+        updateQty(createdLine.lineId, delta);
+      }
+    }
+  };
+
+  const handleQtyFocus = (product: Product) => {
+    editingIdsRef.current.add(product.id);
+  };
+
+  const handleQtyInputChange = (product: Product, rawValue: string) => {
+    const soldBy: SoldBy = product.soldBy ?? 'each';
+    editingIdsRef.current.add(product.id);
+    const sanitized = sanitizeQtyInput(rawValue, soldBy);
+    setQtyDrafts((prev) => ({
+      ...prev,
+      [product.id]: sanitized,
+    }));
+  };
+
+  const handleQtyInputBlur = (product: Product) => {
+    editingIdsRef.current.delete(product.id);
+    const draft = qtyDrafts[product.id] ?? '';
+    const parsed = Number(draft);
+    if (!draft || Number.isNaN(parsed) || parsed <= 0) {
+      applyDirectQty(product, 0);
+      return;
+    }
+    applyDirectQty(product, parsed);
+  };
+
+  const handleSelectVariant = (product: Product, variant?: ProductVariant) => {
+    addToCart(product, variant);
+    setVariantModalProduct(null);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && searchQuery.trim()) {
+      const exactBarcode = (products ?? []).find(
+        (p) =>
+          (p.barcode ?? '').toLowerCase() === searchQuery.trim().toLowerCase()
+      );
+      if (exactBarcode) {
+        handleProductClick(exactBarcode);
+        setSearchQuery('');
+      }
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-3">
+      {/* Search & Barcode Bar */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={handleSearchKeyDown}
+          placeholder="Search item name, SKU, or scan barcode (press Enter)..."
+          className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+        />
+        <Barcode className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      </div>
+
+      {/* Aligned Compact Product Cards Grid */}
+      <div className="grid flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto pr-0.5 sm:grid-cols-3 xl:grid-cols-4">
+        {filteredProducts.length === 0 ? (
+          <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
+            <p className="text-sm font-medium text-slate-600">
+              No items found
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              Try another keyword or switch category.
+            </p>
+          </div>
+        ) : (
+          filteredProducts.map((product) => {
+            const soldBy: SoldBy = product.soldBy ?? 'each';
+            const catInfo = categoryMap.get(product.categoryId);
+            const rep = product.posRepresentation;
+            const itemColor = rep?.color || '#059669';
+            const shapeStyle = getShapeBoxStyle(rep?.shape);
+            const showImage =
+              rep?.mode === 'image' && Boolean(rep.imageDataUrl);
+
+            const selectedInfo = cartQtyByProduct.get(product.id);
+            const selectedQty = selectedInfo?.qty ?? 0;
+
+            const outOfStock = product.trackStock && product.stock <= 0;
+            const lowStock =
+              product.trackStock &&
+              !outOfStock &&
+              product.stock <= product.lowStockThreshold;
+
+            const displayQty =
+              qtyDrafts[product.id] ?? formatQtyDisplay(selectedQty, soldBy);
+
+            return (
+              <div
+                key={product.id}
+                role="button"
+                tabIndex={outOfStock ? -1 : 0}
+                aria-disabled={outOfStock}
+                onClick={() => handleProductClick(product)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleProductClick(product);
+                  }
+                }}
+                style={{
+                  borderColor: selectedQty > 0 ? itemColor : `${itemColor}45`,
+                  backgroundColor: `${itemColor}0a`,
+                }}
+                className={`group flex h-full flex-col justify-between rounded-2xl border p-2.5 text-left transition select-none ${
+                  outOfStock
+                    ? 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-60'
+                    : 'cursor-pointer hover:shadow-sm active:scale-[0.99]'
+                }`}
+              >
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-1">
+                    <span className="inline-flex max-w-full truncate rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                      {catInfo?.name ?? 'General'}
+                    </span>
+
+                    {product.variants.length > 0 && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                        <Layers className="h-2.5 w-2.5" />
+                        {product.variants.length}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Fixed-Height Swatch Slot + Item Name/SKU */}
+                  <div className="flex h-11 items-center gap-2.5">
+                    <div className="flex h-11 w-14 shrink-0 items-center justify-center">
+                      <div
+                        style={{
+                          width: shapeStyle.width,
+                          height: shapeStyle.height,
+                          borderRadius: shapeStyle.borderRadius,
+                          backgroundColor: showImage ? '#f8fafc' : itemColor,
+                        }}
+                        className="flex shrink-0 items-center justify-center overflow-hidden text-white shadow-2xs"
+                      >
+                        {showImage ? (
+                          <img
+                            src={rep?.imageDataUrl}
+                            alt={product.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <Package className="h-5 w-5" />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-slate-900 group-hover:text-emerald-700">
+                        {product.name}
+                      </h3>
+                      <p className="mt-0.5 truncate text-[10px] text-slate-500">
+                        {product.sku}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 space-y-2 border-t border-slate-200/70 pt-2">
+                  <div className="flex items-baseline justify-between gap-1.5">
+                    <span className="text-xs font-bold text-emerald-700">
+                      {formatCurrency(product.price)}
+                    </span>
+
+                    {outOfStock ? (
+                      <span className="text-[10px] font-semibold text-rose-600">
+                        Out of Stock
+                      </span>
+                    ) : product.trackStock ? (
+                      <span
+                        className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
+                          lowStock ? 'text-amber-600' : 'text-slate-500'
+                        }`}
+                      >
+                        {lowStock && <AlertTriangle className="h-2.5 w-2.5" />}
+                        Stock: {formatQtyDisplay(product.stock, soldBy)}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400">
+                        Untracked
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Stepper (- qty +) When Item Is Selected in Cart */}
+                  {selectedQty > 0 && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-1 py-1 shadow-2xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => handleDecrement(e, product)}
+                        aria-label={`Decrease ${product.name} quantity`}
+                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-700 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+
+                      <input
+                        type="text"
+                        inputMode={soldBy === 'weight' ? 'decimal' : 'numeric'}
+                        aria-label={`Quantity for ${product.name}`}
+                        value={displayQty}
+                        onFocus={() => handleQtyFocus(product)}
+                        onChange={(e) =>
+                          handleQtyInputChange(product, e.target.value)
+                        }
+                        onBlur={() => handleQtyInputBlur(product)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="h-6 w-16 rounded-md bg-transparent text-center text-xs font-extrabold text-slate-900 focus:bg-slate-50 focus:outline-none"
+                      />
+
+                      <button
+                        type="button"
+                        disabled={outOfStock}
+                        onClick={(e) => handleIncrement(e, product)}
+                        aria-label={`Increase ${product.name} quantity`}
+                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-600 text-white transition hover:bg-emerald-700 active:scale-95 disabled:opacity-40"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Variant Picker Modal */}
+      {variantModalProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-lg">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-base font-semibold text-slate-900">
+                  Select Variant
+                </h4>
+                <p className="text-xs text-slate-500">
+                  {variantModalProduct.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVariantModalProduct(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => handleSelectVariant(variantModalProduct)}
+                className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm hover:border-emerald-500 hover:bg-emerald-50/50"
+              >
+                <span className="font-medium text-slate-800">Standard</span>
+                <span className="font-semibold text-emerald-700">
+                  {formatCurrency(variantModalProduct.price)}
+                </span>
+              </button>
+
+              {variantModalProduct.variants.map((variant) => {
+                const finalPrice =
+                  variantModalProduct.price + variant.priceDelta;
+                return (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    onClick={() =>
+                      handleSelectVariant(variantModalProduct, variant)
+                    }
+                    className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm hover:border-emerald-500 hover:bg-emerald-50/50"
+                  >
+                    <span className="font-medium text-slate-800">
+                      {variant.name}
+                    </span>
+                    <span className="font-semibold text-emerald-700">
+                      {formatCurrency(finalPrice)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,376 @@
+import { useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { BarChart3, Download } from 'lucide-react';
+import { db } from '../db/schema';
+
+const PRODUCT_BAR_COLORS = [
+  '#059669', // emerald-600
+  '#2563eb', // blue-600
+  '#7c3aed', // violet-600
+  '#db2777', // pink-600
+  '#d97706', // amber-600
+  '#0891b2', // cyan-600
+  '#e11d48', // rose-600
+  '#4f46e5', // indigo-600
+] as const;
+
+function getProductColor(index: number): string {
+  return PRODUCT_BAR_COLORS[index % PRODUCT_BAR_COLORS.length];
+}
+
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function formatCompactIdr(value: number): string {
+  if (value >= 1_000_000) {
+    const m = value / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  if (value >= 1_000) {
+    const k = value / 1_000;
+    return `${Number.isInteger(k) ? k : k.toFixed(0)}k`;
+  }
+  return String(Math.round(value));
+}
+
+export function ReportsPage() {
+  const [exporting, setExporting] = useState(false);
+
+  const transactions =
+    useLiveQuery(async () => {
+      const all = await db.transactions.toArray();
+      return all.filter((t) => !t.isDeleted);
+    }, []) ?? [];
+
+  const summary = useMemo(() => {
+    let grossSales = 0;
+    let totalDiscount = 0;
+    let totalRefund = 0;
+    let netSales = 0;
+    let grossProfit = 0;
+
+    const byPayment = new Map<string, number>();
+    const byProduct = new Map<
+      string,
+      { name: string; qty: number; revenue: number }
+    >();
+
+    for (const trx of transactions) {
+      if (trx.status === 'refunded') {
+        totalRefund += trx.total;
+        continue;
+      }
+
+      grossSales += trx.subtotal;
+      totalDiscount += trx.discountTotal;
+      netSales += trx.total;
+      grossProfit += Math.max(0, trx.total - trx.totalCost);
+
+      for (const p of trx.payments) {
+        byPayment.set(p.method, (byPayment.get(p.method) ?? 0) + p.amount);
+      }
+
+      for (const item of trx.items) {
+        const lineRevenue = Math.max(
+          0,
+          item.unitPrice * item.qty - item.discountAmount
+        );
+        const existing = byProduct.get(item.productId);
+        if (existing) {
+          existing.qty += item.qty;
+          existing.revenue += lineRevenue;
+        } else {
+          byProduct.set(item.productId, {
+            name: item.productName,
+            qty: item.qty,
+            revenue: lineRevenue,
+          });
+        }
+      }
+    }
+
+    return {
+      grossSales,
+      totalDiscount,
+      totalRefund,
+      netSales,
+      grossProfit,
+      paymentRows: Array.from(byPayment.entries()),
+      productRows: Array.from(byProduct.values()).sort(
+        (a, b) => b.revenue - a.revenue
+      ),
+    };
+  }, [transactions]);
+
+  const maxProductRevenue = useMemo(() => {
+    if (summary.productRows.length === 0) return 0;
+    return Math.max(...summary.productRows.map((p) => p.revenue));
+  }, [summary.productRows]);
+
+  const handleExportExcel = async () => {
+    if (transactions.length === 0 || exporting) return;
+    setExporting(true);
+
+    try {
+      const { buildExcelWorkbook, downloadExcelWorkbook } = await import(
+        '../services/excelExport'
+      );
+      const summaryRows = [
+        { Metric: 'Gross Sales', Amount: summary.grossSales },
+        { Metric: 'Discounts', Amount: -summary.totalDiscount },
+        { Metric: 'Refunds', Amount: -summary.totalRefund },
+        { Metric: 'Net Sales', Amount: summary.netSales },
+        { Metric: 'Gross Profit (Est.)', Amount: summary.grossProfit },
+      ];
+
+      const transactionRows = transactions.map((t) => ({
+        'Receipt No.': t.receiptNo,
+        'Date & Time': new Date(t.createdAt).toLocaleString('id-ID'),
+        Status: t.status === 'refunded' ? 'Refunded' : 'Completed',
+        Subtotal: t.subtotal,
+        Discount: t.discountTotal,
+        Tax: t.taxAmount,
+        Total: t.total,
+        'Payment Method': t.payments.map((p) => p.method.toUpperCase()).join(' + '),
+      }));
+
+      const productSalesRows = summary.productRows.map((row) => ({
+        Product: row.name,
+        'Qty Sold': row.qty,
+        Revenue: row.revenue,
+      }));
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const workbook = buildExcelWorkbook([
+        {
+          name: 'Summary',
+          columns: [
+            { header: 'Metric', width: 24 },
+            { header: 'Amount', width: 18 },
+          ],
+          rows: summaryRows,
+        },
+        {
+          name: 'Transactions',
+          columns: [
+            { header: 'Receipt No.', width: 22 },
+            { header: 'Date & Time', width: 22 },
+            { header: 'Status', width: 14 },
+            { header: 'Subtotal', width: 14 },
+            { header: 'Discount', width: 14 },
+            { header: 'Tax', width: 12 },
+            { header: 'Total', width: 16 },
+            { header: 'Payment Method', width: 18 },
+          ],
+          rows: transactionRows,
+        },
+        {
+          name: 'Sales by Product',
+          columns: [
+            { header: 'Product', width: 30 },
+            { header: 'Qty Sold', width: 12 },
+            { header: 'Revenue', width: 18 },
+          ],
+          rows: productSalesRows,
+        },
+      ]);
+      await downloadExcelWorkbook(workbook, `sales-report-${dateStamp}.xlsx`);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unexpected export error.';
+      window.alert(`Failed to export sales report: ${message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2">
+          <BarChart3 className="h-5 w-5 text-emerald-600" />
+          <h1 className="text-lg font-bold text-slate-900">
+            Sales &amp; Gross Profit Report
+          </h1>
+        </div>
+
+        <button
+          type="button"
+          disabled={transactions.length === 0 || exporting}
+          onClick={handleExportExcel}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Download className="h-4 w-4" />
+          <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
+        </button>
+      </div>
+
+      {/* Summary Metrics */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Gross Sales</p>
+          <p className="mt-1 text-base font-bold text-slate-900">
+            {formatCurrency(summary.grossSales)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Discounts</p>
+          <p className="mt-1 text-base font-bold text-amber-600">
+            -{formatCurrency(summary.totalDiscount)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Refunds</p>
+          <p className="mt-1 text-base font-bold text-rose-600">
+            -{formatCurrency(summary.totalRefund)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+          <p className="text-xs font-medium text-emerald-800">Net Sales</p>
+          <p className="mt-1 text-base font-bold text-emerald-900">
+            {formatCurrency(summary.netSales)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs text-slate-500">Gross Profit (Est.)</p>
+          <p className="mt-1 text-base font-bold text-sky-700">
+            {formatCurrency(summary.grossProfit)}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* By Payment Method */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <h2 className="text-sm font-bold text-slate-900">
+            By Payment Method
+          </h2>
+          <div className="mt-3 space-y-2 text-xs">
+            {summary.paymentRows.length === 0 ? (
+              <p className="py-4 text-center text-slate-400">No data yet.</p>
+            ) : (
+              summary.paymentRows.map(([method, amount]) => (
+                <div
+                  key={method}
+                  className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5"
+                >
+                  <span className="font-semibold uppercase text-slate-700">
+                    {method}
+                  </span>
+                  <span className="font-bold text-emerald-700">
+                    {formatCurrency(amount)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Sales by Product (Vertical Bar Chart + Breakdown) */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">
+              Sales by Product
+            </h2>
+            <span className="text-[11px] font-medium text-slate-400">
+              Revenue (IDR)
+            </span>
+          </div>
+
+          {summary.productRows.length === 0 ? (
+            <p className="py-8 text-center text-xs text-slate-400">
+              No data yet.
+            </p>
+          ) : (
+            <>
+              <div className="mt-4 overflow-x-auto pb-2">
+                <div
+                  className="flex h-48 items-end gap-3 border-b border-slate-200 px-2 pt-6"
+                  style={{
+                    minWidth: `${Math.max(summary.productRows.length * 64, 240)}px`,
+                  }}
+                >
+                  {summary.productRows.map((row, idx) => {
+                    const barColor = getProductColor(idx);
+                    const ratio =
+                      maxProductRevenue > 0
+                        ? row.revenue / maxProductRevenue
+                        : 0;
+                    const barHeightPx =
+                      row.revenue > 0 ? Math.max(12, Math.round(ratio * 124)) : 4;
+
+                    return (
+                      <div
+                        key={row.name}
+                        className="group flex min-w-[52px] flex-1 flex-col items-center justify-end"
+                      >
+                        <span className="mb-1 text-[10px] font-semibold text-slate-600">
+                          {formatCompactIdr(row.revenue)}
+                        </span>
+
+                        <div
+                          title={`${row.name}: ${formatCurrency(row.revenue)} (${row.qty} sold)`}
+                          style={{
+                            height: `${barHeightPx}px`,
+                            backgroundColor: barColor,
+                          }}
+                          className="w-8 rounded-t-lg transition-opacity group-hover:opacity-85"
+                        />
+
+                        <span
+                          title={row.name}
+                          className="mt-2 w-full truncate text-center text-[10px] font-medium text-slate-600"
+                        >
+                          {row.name}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-2 text-xs">
+                {summary.productRows.map((row, idx) => {
+                  const barColor = getProductColor(idx);
+                  return (
+                    <div
+                      key={row.name}
+                      className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          style={{ backgroundColor: barColor }}
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        />
+                        <div>
+                          <p className="font-semibold text-slate-800">
+                            {row.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Sold: {row.qty} {row.qty === 1 ? 'item' : 'items'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-bold text-slate-900">
+                        {formatCurrency(row.revenue)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
