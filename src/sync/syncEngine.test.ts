@@ -1,13 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../db/schema';
-import { runSync } from './syncEngine';
+import { runSync, startAutoSync } from './syncEngine';
 
-const { createClientMock } = vi.hoisted(() => ({
-  createClientMock: vi.fn(),
-}));
+const { createClientMock, getNetworkStatusMock, addNetworkListenerMock } =
+  vi.hoisted(() => ({
+    createClientMock: vi.fn(),
+    getNetworkStatusMock: vi.fn(),
+    addNetworkListenerMock: vi.fn(),
+  }));
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: createClientMock,
+}));
+
+vi.mock('@capacitor/network', () => ({
+  Network: {
+    getStatus: getNetworkStatusMock,
+    addListener: addNetworkListenerMock,
+  },
 }));
 
 let remoteTables: Record<string, Record<string, unknown>[]> = {};
@@ -28,6 +38,14 @@ function configureSupabaseMock() {
 }
 
 describe('sync behavior', () => {
+  beforeEach(() => {
+    getNetworkStatusMock.mockResolvedValue({
+      connected: true,
+      connectionType: 'wifi',
+    });
+    addNetworkListenerMock.mockResolvedValue({ remove: vi.fn() });
+  });
+
   afterEach(async () => {
     remoteTables = {};
     await Promise.all(db.tables.map((table) => table.clear()));
@@ -107,7 +125,10 @@ describe('sync behavior', () => {
   });
 
   it('skips remote synchronization while the device is offline', async () => {
-    vi.stubGlobal('navigator', { onLine: false });
+    getNetworkStatusMock.mockResolvedValue({
+      connected: false,
+      connectionType: 'none',
+    });
 
     await expect(runSync()).resolves.toMatchObject({
       pushed: 0,
@@ -117,5 +138,76 @@ describe('sync behavior', () => {
       message: 'Perangkat sedang offline.',
     });
     expect(await db.syncQueue.count()).toBe(0);
+  });
+
+  it('retries failed queue items during automatic synchronization', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'test-key');
+    configureSupabaseMock();
+    await db.syncQueue.add({
+      entity: 'categories',
+      entityId: 'category-1',
+      action: 'upsert',
+      payload: {
+        id: 'category-1',
+        name: 'Offline category',
+        color: '#000000',
+        sortOrder: 0,
+      },
+      status: 'error',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+      createdAt: '2025-01-01T00:00:00.000Z',
+    });
+
+    await expect(runSync({ retryFailed: true })).resolves.toMatchObject({
+      pushed: 1,
+      failed: 0,
+    });
+    expect(await db.syncQueue.count()).toBe(0);
+  });
+
+  it('retries the queue when the network reconnects', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'test-key');
+    configureSupabaseMock();
+    getNetworkStatusMock.mockResolvedValue({
+      connected: false,
+      connectionType: 'none',
+    });
+    await db.syncQueue.add({
+      entity: 'categories',
+      entityId: 'category-1',
+      action: 'upsert',
+      payload: {
+        id: 'category-1',
+        name: 'Offline category',
+        color: '#000000',
+        sortOrder: 0,
+      },
+      status: 'error',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+      createdAt: '2025-01-01T00:00:00.000Z',
+    });
+
+    let handleNetworkChange:
+      | ((status: { connected: boolean; connectionType: string }) => void)
+      | undefined;
+    addNetworkListenerMock.mockImplementation((_event, listener) => {
+      handleNetworkChange = listener;
+      return Promise.resolve({ remove: vi.fn() });
+    });
+    const stopAutoSync = startAutoSync(60000);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    getNetworkStatusMock.mockResolvedValue({
+      connected: true,
+      connectionType: 'wifi',
+    });
+    handleNetworkChange?.({ connected: true, connectionType: 'wifi' });
+
+    await vi.waitFor(async () => {
+      expect(await db.syncQueue.count()).toBe(0);
+    });
+    stopAutoSync();
   });
 });

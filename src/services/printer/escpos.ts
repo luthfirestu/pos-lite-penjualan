@@ -48,25 +48,51 @@ export function buildReceiptText(
       : item.productName;
     lines.push(label.slice(0, width));
 
-    const lineTotal = Math.max(
-      0,
-      item.unitPrice * item.qty - item.discountAmount
-    );
     lines.push(
       padLine(
         `  ${item.qty} x ${formatRupiahPlain(item.unitPrice)}`,
-        formatRupiahPlain(lineTotal),
+        formatRupiahPlain(item.unitPrice * item.qty),
+        width
+      )
+    );
+    if (item.discountAmount > 0) {
+      lines.push(
+        padLine(
+          '  Diskon item',
+          `-${formatRupiahPlain(item.discountAmount)}`,
+          width
+        )
+      );
+    }
+  }
+
+  lines.push(divider);
+  const itemDiscountTotal = trx.items.reduce(
+    (sum, item) => sum + Math.max(0, item.discountAmount),
+    0
+  );
+  const orderDiscountTotal = Math.max(0, trx.discountTotal - itemDiscountTotal);
+  lines.push(
+    padLine(
+      'Subtotal',
+      formatRupiahPlain(trx.subtotal + itemDiscountTotal),
+      width
+    )
+  );
+
+  if (itemDiscountTotal > 0) {
+    lines.push(
+      padLine(
+        'Diskon produk',
+        `-${formatRupiahPlain(itemDiscountTotal)}`,
         width
       )
     );
   }
 
-  lines.push(divider);
-  lines.push(padLine('Subtotal', formatRupiahPlain(trx.subtotal), width));
-
-  if (trx.discountTotal > 0) {
+  if (orderDiscountTotal > 0) {
     lines.push(
-      padLine('Diskon', `-${formatRupiahPlain(trx.discountTotal)}`, width)
+      padLine('Diskon', `-${formatRupiahPlain(orderDiscountTotal)}`, width)
     );
   }
 

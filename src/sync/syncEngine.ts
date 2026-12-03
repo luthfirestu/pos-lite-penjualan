@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { Network } from '@capacitor/network';
 import type { Table } from 'dexie';
 import { db, type SyncEntity, type SyncStatus } from '../db/schema';
 
@@ -253,39 +254,39 @@ export async function runSync(
     };
   }
 
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return {
-      pushed: 0,
-      pulled: 0,
-      failed: 0,
-      skipped: true,
-      message: 'Perangkat sedang offline.',
-    };
-  }
-
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    return {
-      pushed: 0,
-      pulled: 0,
-      failed: 0,
-      skipped: true,
-      message:
-        'Kredensial Supabase (VITE_SUPABASE_URL / ANON_KEY) belum diatur.',
-    };
-  }
-
   isSyncing = true;
-  if (options.retryFailed) {
-    missingRemoteTables.clear();
-  }
-  let pushed = 0;
-  let pulled = 0;
-  let failed = 0;
-  let lastErrorMessage = '';
-
   try {
-    // Error hanya dicoba ulang saat sinkronisasi manual diminta.
+    const networkStatus = await Network.getStatus();
+    if (!networkStatus.connected) {
+      return {
+        pushed: 0,
+        pulled: 0,
+        failed: 0,
+        skipped: true,
+        message: 'Perangkat sedang offline.',
+      };
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return {
+        pushed: 0,
+        pulled: 0,
+        failed: 0,
+        skipped: true,
+        message:
+          'Kredensial Supabase (VITE_SUPABASE_URL / ANON_KEY) belum diatur.',
+      };
+    }
+
+    if (options.retryFailed) {
+      missingRemoteTables.clear();
+    }
+    let pushed = 0;
+    let pulled = 0;
+    let failed = 0;
+    let lastErrorMessage = '';
+
     const pendingItems = await db.syncQueue
       .where('status')
       .equals('pending')
@@ -482,24 +483,25 @@ export async function runSync(
 }
 
 export function startAutoSync(intervalMs = 60000): () => void {
-  const handleOnline = () => {
-    void runSync();
+  const syncAndRetry = () => {
+    void runSync({ retryFailed: true });
   };
 
-  if (typeof window !== 'undefined') {
-    window.addEventListener('online', handleOnline);
-  }
+  const networkListener = Network.addListener(
+    'networkStatusChange',
+    ({ connected }) => {
+      if (connected) syncAndRetry();
+    }
+  );
 
   const timer = setInterval(() => {
-    void runSync();
+    syncAndRetry();
   }, intervalMs);
 
-  void runSync();
+  syncAndRetry();
 
   return () => {
     clearInterval(timer);
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('online', handleOnline);
-    }
+    void networkListener.then((listener) => listener.remove());
   };
 }

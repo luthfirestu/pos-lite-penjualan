@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { Network } from '@capacitor/network';
 import {
   ShoppingBag,
   Receipt,
@@ -7,6 +8,8 @@ import {
   BarChart3,
   RefreshCw,
   LogOut,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { db } from './db/schema';
 import { seedDatabase } from './db/seed';
@@ -31,17 +34,6 @@ export function App() {
   const [session, setSession] = useState<AuthSession | null>(() =>
     readSession()
   );
-
-  useEffect(() => {
-    if (!session) return;
-
-    const timeout = window.setTimeout(() => {
-      logout();
-      setSession(null);
-    }, Math.max(0, session.expiresAt - Date.now()));
-
-    return () => window.clearTimeout(timeout);
-  }, [session]);
 
   const handleLogin = (username: string, password: string): boolean => {
     const newSession = login(username, password);
@@ -71,35 +63,41 @@ function PosApp({
 }) {
   const [activeTab, setActiveTab] = useState<NavTab>('pos');
   const [syncing, setSyncing] = useState(false);
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  const [isOnline, setIsOnline] = useState(false);
 
   const pendingSyncCount =
     useLiveQuery(async () => {
-      return db.syncQueue.where('status').equals('pending').count();
+      return db.syncQueue
+        .where('status')
+        .anyOf('pending', 'error')
+        .count();
     }, []) ?? 0;
 
   useEffect(() => {
     void seedDatabase();
     const stopAutoSync = startAutoSync(60000);
-
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
+    let disposed = false;
+    const updateNetworkStatus = ({ connected }: { connected: boolean }) => {
+      setIsOnline(connected);
+    };
+    void Network.getStatus().then((status) => {
+      if (!disposed) updateNetworkStatus(status);
+    });
+    const networkListener = Network.addListener(
+      'networkStatusChange',
+      updateNetworkStatus
+    );
 
     return () => {
+      disposed = true;
       stopAutoSync();
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
+      void networkListener.then((listener) => listener.remove());
     };
   }, []);
 
   useEffect(() => {
     if (pendingSyncCount > 0 && isOnline) {
-      void runSync();
+      void runSync({ retryFailed: true });
     }
   }, [pendingSyncCount, isOnline]);
 
@@ -177,15 +175,15 @@ function PosApp({
           <div
             title={isOnline ? 'Online' : 'Offline Mode'}
             aria-label={isOnline ? 'Online' : 'Offline Mode'}
-            className={`flex h-7 w-7 items-center justify-center rounded-full ${
-              isOnline ? 'bg-emerald-50' : 'bg-amber-50'
+            className={`flex h-7 w-7 items-center justify-center ${
+              isOnline ? 'text-emerald-600' : 'text-slate-400'
             }`}
           >
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                isOnline ? 'bg-emerald-500' : 'bg-amber-500'
-              }`}
-            />
+            {isOnline ? (
+              <Wifi className="h-5 w-5" />
+            ) : (
+              <WifiOff className="h-5 w-5" />
+            )}
           </div>
 
           <div className="hidden items-center gap-2 border-l border-slate-200 pl-3 sm:flex">

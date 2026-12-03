@@ -79,4 +79,37 @@ describe('receipt management', () => {
     });
     expect(await screen.findAllByText('Refunded')).toHaveLength(2);
   });
+
+  it('shows original item prices and separates item and order discounts', async () => {
+    await db.transactions.put({
+      ...transaction,
+      items: [
+        {
+          ...transaction.items[0],
+          discountAmount: 1000,
+        },
+      ],
+      subtotal: 19000,
+      discountTotal: 1500,
+      total: 18500,
+    });
+
+    render(<ReceiptsPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByText('TRX-260101-0001'));
+
+    expect(await screen.findByText(/Item discount:/)).toHaveTextContent(
+      'Rp 1.000'
+    );
+    expect(
+      screen.getByText((content) =>
+        content.replace(/\u00a0/g, ' ').includes('2 x Rp 10.000')
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText('Product discount')).toBeInTheDocument();
+    expect(screen.getByText('Discount')).toBeInTheDocument();
+    expect(screen.getByText('Subtotal').parentElement).toHaveTextContent(
+      'Rp 20.000'
+    );
+  });
 });

@@ -26,3 +26,14 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+**/outputs/
+
+**/mapping.txt
+
+**/.gradle/
+
+**/build/
+
+android/app/release/
+android/gradle/gradle-daemon-jvm.properties

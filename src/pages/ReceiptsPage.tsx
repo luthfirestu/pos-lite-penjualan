@@ -26,6 +26,17 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
+function getItemDiscountTotal(trx: TransactionRecord): number {
+  return trx.items.reduce(
+    (sum, item) => sum + Math.max(0, item.discountAmount),
+    0
+  );
+}
+
+function getOrderDiscountTotal(trx: TransactionRecord): number {
+  return Math.max(0, trx.discountTotal - getItemDiscountTotal(trx));
+}
+
 function formatPurchasedItemsSummary(trx: TransactionRecord): string {
   return trx.items
     .map((item) => {
@@ -530,14 +541,22 @@ export function ReceiptsPage() {
             <div className="mt-3 space-y-2 text-xs">
               {selectedTrx.items.map((item) => (
                 <div key={item.lineId} className="flex justify-between gap-2">
-                  <span className="text-slate-700">
-                    {item.productName}{' '}
-                    {item.variantName ? `(${item.variantName})` : ''} x{item.qty}
-                  </span>
-                  <span className="font-semibold text-slate-900">
-                    {formatCurrency(
-                      Math.max(0, item.unitPrice * item.qty - item.discountAmount)
+                  <div className="text-slate-700">
+                    <p>
+                      {item.productName}{' '}
+                      {item.variantName ? `(${item.variantName})` : ''} x{item.qty}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {item.qty} x {formatCurrency(item.unitPrice)}
+                    </p>
+                    {item.discountAmount > 0 && (
+                      <p className="text-[11px] text-rose-600">
+                        Item discount: -{formatCurrency(item.discountAmount)}
+                      </p>
                     )}
+                  </div>
+                  <span className="font-semibold text-slate-900">
+                    {formatCurrency(item.unitPrice * item.qty)}
                   </span>
                 </div>
               ))}
@@ -545,12 +564,26 @@ export function ReceiptsPage() {
               <div className="space-y-1 border-t border-slate-200 pt-2">
                 <div className="flex justify-between text-slate-600">
                   <span>Subtotal</span>
-                  <span>{formatCurrency(selectedTrx.subtotal)}</span>
+                  <span>
+                    {formatCurrency(
+                      selectedTrx.subtotal + getItemDiscountTotal(selectedTrx)
+                    )}
+                  </span>
                 </div>
-                {selectedTrx.discountTotal > 0 && (
+                {getItemDiscountTotal(selectedTrx) > 0 && (
+                  <div className="flex justify-between text-rose-600">
+                    <span>Product discount</span>
+                    <span>
+                      -{formatCurrency(getItemDiscountTotal(selectedTrx))}
+                    </span>
+                  </div>
+                )}
+                {getOrderDiscountTotal(selectedTrx) > 0 && (
                   <div className="flex justify-between text-rose-600">
                     <span>Discount</span>
-                    <span>-{formatCurrency(selectedTrx.discountTotal)}</span>
+                    <span>
+                      -{formatCurrency(getOrderDiscountTotal(selectedTrx))}
+                    </span>
                   </div>
                 )}
                 {selectedTrx.taxAmount > 0 && (

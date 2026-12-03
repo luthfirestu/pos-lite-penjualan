@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
 import { App } from './App';
 
 describe('application access', () => {
   beforeEach(() => {
-    sessionStorage.clear();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('shows the login screen and keeps POS navigation inaccessible to guests', () => {
@@ -22,24 +19,13 @@ describe('application access', () => {
     expect(screen.queryByText('Receipts')).not.toBeInTheDocument();
   });
 
-  it('returns to login when the active session expires', () => {
-    vi.useFakeTimers();
-    const expiresAt = Date.now() + 1_000;
-    sessionStorage.setItem(
+  it('restores a saved session when the app is opened again', () => {
+    window.localStorage.setItem(
       'pos-lite-session',
-      JSON.stringify({ username: 'admin', expiresAt })
+      JSON.stringify({ username: 'admin' })
     );
 
     render(<App />);
     expect(screen.getAllByText('Sales').length).toBeGreaterThan(0);
-
-    act(() => {
-      vi.advanceTimersByTime(1_000);
-    });
-
-    expect(
-      screen.getByRole('heading', { name: 'Selamat datang' })
-    ).toBeInTheDocument();
-    expect(sessionStorage.getItem('pos-lite-session')).toBeNull();
   });
 });
