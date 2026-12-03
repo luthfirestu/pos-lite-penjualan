@@ -1,32 +1,35 @@
-# React + TypeScript + Vite
+# POS Lite Penjualan
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+POS Lite is an installable, offline-first web app. Its app shell and static
+assets (including the merchant QRIS image) are cached after the first online
+visit, so the app can be reopened and refreshed without a network connection.
+The login session is stored on the device, and POS data is kept locally in
+IndexedDB until it can sync with Supabase.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+The service worker is generated for production builds:
+
+```sh
+npm run build
+npm run preview
+```
+
+## Install on iPad
+
+1. Deploy the production build to a site served over HTTPS.
+2. Open the site in Safari while online and let it finish loading once.
+3. Use **Share → Add to Home Screen**.
+4. Open the installed app once while online before relying on it offline.
+
+Offline access requires the app to have been loaded at least once on that
+device. Logging in remains saved on that device; changes made offline sync
+when the connection returns. QRIS payment records can be saved offline, but
+the payer's banking or e-wallet app may still require internet to complete an
+actual payment. Clearing Safari website data also clears the locally saved
+session and app cache.
