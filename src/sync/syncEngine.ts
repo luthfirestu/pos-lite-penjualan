@@ -40,6 +40,8 @@ const PULLED_ENTITIES: SyncEntity[] = [
   'discounts',
 ];
 
+const REMOTE_PAGE_SIZE = 1000;
+
 let supabaseInstance: SupabaseClient | null = null;
 let isSyncing = false;
 const missingRemoteTables = new Set<string>();
@@ -371,50 +373,97 @@ export async function runSync(
       }
 
       const localTable = getLocalTable(entity);
+      const remoteRows: Record<string, unknown>[] = [];
+      let offset = 0;
+      let pullFailed = false;
 
-      const { data: remoteRows, error } = await supabase
-        .from(tableName)
-        .select('*');
+      while (true) {
+        const { data: page, error } = await supabase
+          .from(tableName)
+          .select('*')
+          .range(offset, offset + REMOTE_PAGE_SIZE - 1);
 
-      if (error) {
-        if (isMissingTableError(error)) {
-          missingRemoteTables.add(tableName);
+        if (error) {
+          if (isMissingTableError(error)) {
+            missingRemoteTables.add(tableName);
+          }
+          failed += 1;
+          lastErrorMessage = getErrorMessage(
+            error,
+            `Gagal mengambil data ${tableName} dari server.`
+          );
+          pullFailed = true;
+          break;
         }
+
+        if (!Array.isArray(page)) {
+          failed += 1;
+          lastErrorMessage = `Data ${tableName} dari server tidak valid.`;
+          pullFailed = true;
+          break;
+        }
+
+        remoteRows.push(
+          ...page.filter(
+            (row): row is Record<string, unknown> =>
+              Boolean(row) && typeof row === 'object'
+          )
+        );
+
+        if (page.length < REMOTE_PAGE_SIZE) {
+          break;
+        }
+        offset += REMOTE_PAGE_SIZE;
+      }
+
+      if (pullFailed) {
         continue;
       }
 
-      if (!Array.isArray(remoteRows)) {
-        continue;
-      }
-
+      const remoteIds = new Set<string>();
       for (const rawRow of remoteRows) {
-        if (!rawRow || typeof rawRow !== 'object') continue;
-        const rowObj = rawRow as Record<string, unknown>;
-        const remoteId = String(rowObj.id ?? '');
+        const remoteId = String(rawRow.id ?? '');
         if (!remoteId) continue;
+        remoteIds.add(remoteId);
 
         const remoteUpdatedAt = String(
-          rowObj.updated_at ?? rowObj.updatedAt ?? new Date(0).toISOString()
+          rawRow.updated_at ?? rawRow.updatedAt ?? new Date(0).toISOString()
         );
         const localRow = await localTable.get(remoteId);
 
-        if (!localRow || localRow.updatedAt < remoteUpdatedAt) {
+        if (
+          !localRow ||
+          localRow.syncStatus === 'synced' ||
+          localRow.updatedAt < remoteUpdatedAt
+        ) {
           const embeddedPayload =
-            rowObj.payload && typeof rowObj.payload === 'object'
-              ? (rowObj.payload as Record<string, unknown>)
-              : rowObj;
+            rawRow.payload && typeof rawRow.payload === 'object'
+              ? (rawRow.payload as Record<string, unknown>)
+              : rawRow;
 
           const normalized: SyncableRecord = {
             ...embeddedPayload,
             id: remoteId,
             updatedAt: remoteUpdatedAt,
-            isDeleted: Boolean(rowObj.is_deleted ?? rowObj.isDeleted ?? false),
+            isDeleted: Boolean(
+              rawRow.is_deleted ?? rawRow.isDeleted ?? false
+            ),
             syncStatus: 'synced',
           };
 
           await localTable.put(normalized);
           pulled += 1;
         }
+      }
+
+      const localRows = await localTable.toArray();
+      const staleSyncedIds = localRows
+        .filter(
+          (row) => row.syncStatus === 'synced' && !remoteIds.has(row.id)
+        )
+        .map((row) => row.id);
+      if (staleSyncedIds.length > 0) {
+        await localTable.bulkDelete(staleSyncedIds);
       }
     }
 
