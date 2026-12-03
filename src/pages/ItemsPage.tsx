@@ -1696,7 +1696,7 @@ export function ItemsPage() {
                 autoFocus
                 value={modGroupName}
                 onChange={(e) => setModGroupName(e.target.value)}
-                placeholder="e.g. Cup SizeN"
+                placeholder="e.g. Cup Size"
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
               />
             </div>
