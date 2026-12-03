@@ -58,13 +58,32 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${randomPart}`;
 }
 
-function generateReceiptNo(): string {
-  const now = new Date();
-  const y = now.getFullYear().toString().slice(-2);
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `TRX-${y}${m}${d}-${rand}`;
+function formatShortDatePrefix(date = new Date()): string {
+  const y = date.getFullYear().toString().slice(-2);
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `TRX-${y}${m}${d}-`;
+}
+
+export async function generateDailyReceiptNo(date = new Date()): Promise<string> {
+  const prefix = formatShortDatePrefix(date);
+  const existingTransactions = await db.transactions.toArray();
+
+  let maxSeq = 0;
+  for (const trx of existingTransactions) {
+    if (!trx.receiptNo || !trx.receiptNo.startsWith(prefix)) continue;
+    const suffix = trx.receiptNo.slice(prefix.length);
+    const match = suffix.match(/^(\d+)/);
+    if (match) {
+      const seqNum = Number(match[1]);
+      if (!Number.isNaN(seqNum) && seqNum > maxSeq) {
+        maxSeq = seqNum;
+      }
+    }
+  }
+
+  const nextSeq = String(maxSeq + 1).padStart(4, '0');
+  return `${prefix}${nextSeq}`;
 }
 
 function roundToThreeDecimals(value: number): number {
@@ -333,28 +352,9 @@ export const usePosStore = create<PosState>((set, get) => ({
     }
 
     const totals = calculateCartTotals(items, orderDiscountAmount, taxRate);
-    const now = new Date().toISOString();
+    const checkoutDate = new Date();
+    const now = checkoutDate.toISOString();
     const transactionId = generateId('trx');
-
-    const transactionRecord: TransactionRecord = {
-      id: transactionId,
-      receiptNo: generateReceiptNo(),
-      shiftId,
-      customerId,
-      items,
-      subtotal: totals.subtotal,
-      discountTotal: totals.discountTotal,
-      taxAmount: totals.taxAmount,
-      total: totals.total,
-      totalCost: totals.totalCost,
-      payments,
-      status: 'completed',
-      refundedAmount: 0,
-      note: (note ?? orderNote) || undefined,
-      createdAt: now,
-      updatedAt: now,
-      syncStatus: 'pending',
-    };
 
     const qtyByProduct = new Map<string, number>();
     for (const item of items) {
@@ -364,10 +364,34 @@ export const usePosStore = create<PosState>((set, get) => ({
       );
     }
 
+    let transactionRecord!: TransactionRecord;
+
     await db.transaction(
       'rw',
       [db.transactions, db.products, db.openTickets, db.syncQueue],
       async () => {
+        const receiptNo = await generateDailyReceiptNo(checkoutDate);
+
+        transactionRecord = {
+          id: transactionId,
+          receiptNo,
+          shiftId,
+          customerId,
+          items,
+          subtotal: totals.subtotal,
+          discountTotal: totals.discountTotal,
+          taxAmount: totals.taxAmount,
+          total: totals.total,
+          totalCost: totals.totalCost,
+          payments,
+          status: 'completed',
+          refundedAmount: 0,
+          note: (note ?? orderNote) || undefined,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'pending',
+        };
+
         await db.transactions.add(transactionRecord);
 
         await db.syncQueue.add({

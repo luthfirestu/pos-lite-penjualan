@@ -134,6 +134,7 @@ export interface CartItem {
   qty: number;
   soldBy?: SoldBy;
   discountAmount: number;
+  isBonus?: boolean;
   note?: string;
 }
 

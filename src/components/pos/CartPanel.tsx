@@ -9,9 +9,17 @@ import {
   Tag,
   StickyNote,
   FolderOpen,
+  Gift,
+  Search,
+  X,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type DiscountPreset, type SoldBy } from '../../db/schema';
+import {
+  db,
+  type DiscountPreset,
+  type Product,
+  type SoldBy,
+} from '../../db/schema';
 import { calculateCartTotals, usePosStore } from '../../stores/posStore';
 
 interface CartPanelProps {
@@ -58,6 +66,18 @@ function sanitizeQtyInput(raw: string, soldBy: SoldBy): string {
   return digitsOnly.replace(/^0+(?=\d)/, '') || '0';
 }
 
+function computeItemDiscountAmount(
+  preset: DiscountPreset | undefined,
+  lineGross: number
+): number {
+  if (!preset || lineGross <= 0) return 0;
+  const raw =
+    preset.valueType === 'percent'
+      ? Math.round((lineGross * preset.value) / 100)
+      : Math.max(0, preset.value);
+  return Math.min(lineGross, raw);
+}
+
 export function CartPanel({
   discounts: discountsProp,
   onOpenCheckout,
@@ -70,6 +90,7 @@ export function CartPanel({
     orderNote,
     activeTicketLabel,
     updateQty,
+    setItemDiscount,
     removeItem,
     setOrderDiscount,
     setOrderNote,
@@ -78,11 +99,19 @@ export function CartPanel({
   } = usePosStore();
 
   const [selectedDiscountId, setSelectedDiscountId] = useState<string>('');
+  const [itemDiscountIds, setItemDiscountIds] = useState<Record<string, string>>(
+    {}
+  );
   const [ticketLabelInput, setTicketLabelInput] = useState('');
   const [showTicketInput, setShowTicketInput] = useState(false);
   const [savingTicket, setSavingTicket] = useState(false);
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const editingLineIdsRef = useRef<Set<string>>(new Set());
+
+  // Bonus modal state
+  const [showBonusModal, setShowBonusModal] = useState(false);
+  const [bonusSearch, setBonusSearch] = useState('');
+  const [bonusQty, setBonusQty] = useState('1');
 
   const liveDiscounts =
     useLiveQuery(async () => {
@@ -93,7 +122,8 @@ export function CartPanel({
 
   const products =
     useLiveQuery(async () => {
-      return db.products.toArray();
+      const list = await db.products.toArray();
+      return list.filter((p) => !p.isDeleted);
     }, []) ?? [];
 
   const openTicketsCount =
@@ -110,6 +140,71 @@ export function CartPanel({
     return map;
   }, [products]);
 
+  const filteredBonusProducts = useMemo(() => {
+    const q = bonusSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.barcode && p.barcode.toLowerCase().includes(q))
+    );
+  }, [products, bonusSearch]);
+
+  const handleAddBonusProduct = (product: Product) => {
+    const soldBy: SoldBy = product.soldBy ?? 'each';
+    const parsedQty = Number(bonusQty);
+    const rawQty = !Number.isNaN(parsedQty) && parsedQty > 0 ? parsedQty : 1;
+    const qtyToAdd =
+      soldBy === 'weight' ? roundToThreeDecimals(rawQty) : Math.max(1, Math.round(rawQty));
+
+    const bonusLineId = `${product.id}__bonus`;
+
+    usePosStore.setState((state) => {
+      const existing = state.items.find((i) => i.lineId === bonusLineId);
+      if (existing) {
+        const nextQty =
+          existing.soldBy === 'weight'
+            ? roundToThreeDecimals(existing.qty + qtyToAdd)
+            : Math.round(existing.qty + qtyToAdd);
+        return {
+          items: state.items.map((i) =>
+            i.lineId === bonusLineId
+              ? {
+                  ...i,
+                  qty: nextQty,
+                  unitPrice: 0,
+                  productName: `${product.name} (Bonus)`,
+                  isBonus: true,
+                }
+              : i
+          ),
+        };
+      }
+
+      return {
+        items: [
+          ...state.items,
+          {
+            lineId: bonusLineId,
+            productId: product.id,
+            productName: `${product.name} (Bonus)`,
+            unitPrice: 0,
+            unitCost: product.cost,
+            qty: qtyToAdd,
+            soldBy,
+            discountAmount: 0,
+            isBonus: true,
+          },
+        ],
+      };
+    });
+
+    setShowBonusModal(false);
+    setBonusSearch('');
+    setBonusQty('1');
+  };
+
   useEffect(() => {
     setQtyDrafts((prev) => {
       const next: Record<string, string> = {};
@@ -124,6 +219,47 @@ export function CartPanel({
       return next;
     });
   }, [items, productSoldByMap]);
+
+  useEffect(() => {
+    for (const item of items) {
+      const presetId = itemDiscountIds[item.lineId];
+      const lineGross = item.unitPrice * item.qty;
+
+      if (presetId) {
+        const preset = liveDiscounts.find((d) => d.id === presetId);
+        const nextDisc = computeItemDiscountAmount(preset, lineGross);
+        if (item.discountAmount !== nextDisc) {
+          setItemDiscount(item.lineId, nextDisc);
+        }
+      } else if (item.discountAmount > lineGross) {
+        setItemDiscount(item.lineId, lineGross);
+      }
+    }
+  }, [items, itemDiscountIds, liveDiscounts, setItemDiscount]);
+
+  const handleItemDiscountChange = (lineId: string, discountId: string) => {
+    setItemDiscountIds((prev) => {
+      const next = { ...prev };
+      if (!discountId) {
+        delete next[lineId];
+      } else {
+        next[lineId] = discountId;
+      }
+      return next;
+    });
+
+    const targetItem = items.find((i) => i.lineId === lineId);
+    if (!targetItem) return;
+
+    if (!discountId) {
+      setItemDiscount(lineId, 0);
+      return;
+    }
+
+    const preset = liveDiscounts.find((d) => d.id === discountId);
+    const lineGross = targetItem.unitPrice * targetItem.qty;
+    setItemDiscount(lineId, computeItemDiscountAmount(preset, lineGross));
+  };
 
   const applyDirectQty = (lineId: string, nextQty: number, soldBy: SoldBy) => {
     const clamped =
@@ -251,7 +387,7 @@ export function CartPanel({
   };
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white shadow-xs">
+    <div className="relative flex h-full flex-col rounded-2xl border border-slate-200 bg-white shadow-xs">
       {/* Cart & Open Tickets Header */}
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
         <div className="flex items-center gap-2">
@@ -262,6 +398,15 @@ export function CartPanel({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowBonusModal(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+          >
+            <Gift className="h-3.5 w-3.5" />
+            <span>Bonus</span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenTicketsModal}
@@ -281,6 +426,7 @@ export function CartPanel({
               type="button"
               onClick={() => {
                 setSelectedDiscountId('');
+                setItemDiscountIds({});
                 setQtyDrafts({});
                 clearCart();
               }}
@@ -308,78 +454,124 @@ export function CartPanel({
         ) : (
           items.map((item) => {
             const soldBy: SoldBy = productSoldByMap.get(item.productId) ?? 'each';
-            const lineSubtotal = Math.max(
-              0,
-              item.unitPrice * item.qty - item.discountAmount
-            );
+            const isBonusLine = item.lineId.endsWith('__bonus');
+            const lineGross = item.unitPrice * item.qty;
+            const lineSubtotal = Math.max(0, lineGross - item.discountAmount);
             const displayQty =
               qtyDrafts[item.lineId] ?? formatQtyDisplay(item.qty, soldBy);
 
             return (
               <div
                 key={item.lineId}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
+                className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-900">
-                    {item.productName}
-                  </p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                    {item.variantName && (
-                      <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
-                        {item.variantName}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-900">
+                      {item.productName}
+                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                      {isBonusLine && (
+                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          FREE / BONUS
+                        </span>
+                      )}
+                      {item.variantName && (
+                        <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                          {item.variantName}
+                        </span>
+                      )}
+                      <span>
+                        @{formatCurrency(item.unitPrice)}
+                        {soldBy === 'weight' ? ' / unit wt' : ''}
                       </span>
-                    )}
-                    <span>
-                      @{formatCurrency(item.unitPrice)}
-                      {soldBy === 'weight' ? ' / unit wt' : ''}
-                    </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5 text-xs">
+                      <span className="font-semibold text-emerald-700">
+                        {formatCurrency(lineSubtotal)}
+                      </span>
+                      {item.discountAmount > 0 && (
+                        <span className="text-[11px] text-rose-600">
+                          (-{formatCurrency(item.discountAmount)})
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs font-semibold text-emerald-700">
-                    {formatCurrency(lineSubtotal)}
-                  </p>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleStep(item.lineId, -1, soldBy)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      type="text"
+                      inputMode={soldBy === 'weight' ? 'decimal' : 'numeric'}
+                      aria-label={`Quantity for ${item.productName}`}
+                      value={displayQty}
+                      onFocus={() => handleQtyFocus(item.lineId)}
+                      onChange={(e) =>
+                        handleQtyInputChange(item.lineId, e.target.value, soldBy)
+                      }
+                      onBlur={() => handleQtyInputBlur(item.lineId, soldBy)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      className="h-7 w-16 rounded-lg border border-slate-200 bg-white px-1 text-center text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleStep(item.lineId, 1, soldBy)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setItemDiscountIds((prev) => {
+                          const next = { ...prev };
+                          delete next[item.lineId];
+                          return next;
+                        });
+                        removeItem(item.lineId);
+                      }}
+                      className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleStep(item.lineId, -1, soldBy)}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
-                  <input
-                    type="text"
-                    inputMode={soldBy === 'weight' ? 'decimal' : 'numeric'}
-                    aria-label={`Quantity for ${item.productName}`}
-                    value={displayQty}
-                    onFocus={() => handleQtyFocus(item.lineId)}
-                    onChange={(e) =>
-                      handleQtyInputChange(item.lineId, e.target.value, soldBy)
-                    }
-                    onBlur={() => handleQtyInputBlur(item.lineId, soldBy)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.currentTarget.blur();
+                {/* Per-Item Discount Selector */}
+                {!isBonusLine && liveDiscounts.length > 0 && (
+                  <label className="flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px]">
+                    <Tag className="h-3 w-3 shrink-0 text-emerald-600" />
+                    <select
+                      value={itemDiscountIds[item.lineId] ?? ''}
+                      onChange={(e) =>
+                        handleItemDiscountChange(item.lineId, e.target.value)
                       }
-                    }}
-                    className="h-7 w-16 rounded-lg border border-slate-200 bg-white px-1 text-center text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleStep(item.lineId, 1, soldBy)}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeItem(item.lineId)}
-                    className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                      aria-label={`Discount for ${item.productName}`}
+                      className="w-full min-w-0 truncate bg-transparent text-slate-700 focus:outline-none"
+                    >
+                      <option value="">Item Discount (None)</option>
+                      {liveDiscounts.map((disc) => (
+                        <option key={disc.id} value={disc.id}>
+                          {disc.name} (
+                          {disc.valueType === 'percent'
+                            ? `${disc.value}%`
+                            : formatCurrency(disc.value)}
+                          )
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
             );
           })
@@ -394,10 +586,10 @@ export function CartPanel({
             <select
               value={selectedDiscountId}
               onChange={(e) => handleDiscountChange(e.target.value)}
-              aria-label="Select discount"
+              aria-label="Select order discount"
               className="w-full min-w-0 truncate bg-transparent text-slate-900 focus:outline-none"
             >
-              <option value="">No Discount</option>
+              <option value="">Order Discount</option>
               {liveDiscounts.map((disc) => (
                 <option key={disc.id} value={disc.id}>
                   {disc.name} (
@@ -495,6 +687,88 @@ export function CartPanel({
           </button>
         </div>
       </div>
+
+      {/* Bonus Product Modal */}
+      {showBonusModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Gift className="h-4 w-4 text-emerald-600" />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Add Bonus Product (Rp 0)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBonusModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 border-b border-slate-100 p-3">
+              <div className="flex items-center gap-2">
+                <label className="relative flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={bonusSearch}
+                    onChange={(e) => setBonusSearch(e.target.value)}
+                    placeholder="Search product or SKU..."
+                    autoFocus
+                    className="w-full rounded-lg border border-slate-200 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs">
+                  <span className="text-slate-500">Qty</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={bonusQty}
+                    onChange={(e) =>
+                      setBonusQty(e.target.value.replace(/[^0-9.,]/g, '').replace(',', '.'))
+                    }
+                    className="w-14 bg-transparent text-right font-semibold text-slate-900 focus:outline-none"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
+              {filteredBonusProducts.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">
+                  No products found.
+                </p>
+              ) : (
+                filteredBonusProducts.map((product) => (
+                  <button
+                    key={product.id}
+                    type="button"
+                    onClick={() => handleAddBonusProduct(product)}
+                    className="flex w-full items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-left transition hover:border-emerald-300 hover:bg-emerald-50/60"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <p className="truncate text-xs font-semibold text-slate-900">
+                        {product.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        SKU: {product.sku || '-'}
+                        {product.trackStock ? ` • Stock: ${product.stock}` : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      Rp 0
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

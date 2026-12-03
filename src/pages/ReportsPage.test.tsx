@@ -94,4 +94,75 @@ describe('sales report aggregation', () => {
     expect(screen.getAllByText('Coffee')).toHaveLength(2);
     expect(screen.queryByText('Tea')).not.toBeInTheDocument();
   });
+
+  it('uses current product names and reports bonus quantities separately', async () => {
+    const product = {
+      id: 'coffee',
+      name: 'Coffee',
+      sku: 'COF-001',
+      categoryId: 'drinks',
+      price: 100000,
+      cost: 40000,
+      stock: 5,
+      lowStockThreshold: 1,
+      trackStock: true,
+      variants: [],
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      syncStatus: 'synced' as const,
+    };
+    await db.products.add(product);
+    await db.transactions.add(
+      makeTransaction({
+        items: [
+          {
+            lineId: 'coffee__base__nomod',
+            productId: 'coffee',
+            productName: 'Coffee',
+            unitPrice: 100000,
+            unitCost: 40000,
+            qty: 2,
+            discountAmount: 0,
+          },
+          {
+            lineId: 'coffee__bonus',
+            productId: 'coffee',
+            productName: 'Coffee (Bonus)',
+            unitPrice: 0,
+            unitCost: 40000,
+            qty: 1,
+            discountAmount: 0,
+          },
+          {
+            lineId: 'coffee__bonus-explicit',
+            productId: 'coffee',
+            productName: 'Coffee (Bonus)',
+            unitPrice: 0,
+            unitCost: 40000,
+            qty: 2,
+            discountAmount: 0,
+            isBonus: true,
+          },
+        ],
+      })
+    );
+    render(<ReportsPage />);
+
+    await waitFor(() =>
+      expect(screen.getAllByText('Coffee').length).toBeGreaterThan(0)
+    );
+    await db.products.put({ ...product, name: 'Renamed Coffee' });
+
+    await waitFor(() =>
+      expect(screen.getAllByText('Renamed Coffee').length).toBeGreaterThan(0)
+    );
+    expect(screen.queryByText('Coffee', { exact: true })).not.toBeInTheDocument();
+    expect(screen.getByText('Bonus Items').parentElement).toHaveTextContent('3');
+    expect(screen.getByText('Products Given as Bonus').parentElement).toHaveTextContent(
+      'Renamed Coffee'
+    );
+    expect(screen.getByText('Products Given as Bonus').parentElement).toHaveTextContent(
+      '3 items'
+    );
+    expect(screen.getByText('Sold: 2 items')).toBeInTheDocument();
+  });
 });

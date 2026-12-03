@@ -881,7 +881,10 @@ export function ItemsPage() {
       {/* Header + Search Bar (All Menus) + Non-Scrolling Chips Below Search Bar */}
       <div className="space-y-2.5">
         <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
-          <h1 className="text-lg font-bold text-slate-900">Items</h1>
+          <div className="flex items-center gap-2">
+            <Package className="h-5 w-5 text-emerald-600" />
+            <h1 className="text-lg font-bold text-slate-900">Items</h1>
+          </div>
 
           <div className="relative w-full sm:w-80">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />

@@ -105,6 +105,7 @@ export function CheckoutModal({
   >([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [qrisLoadError, setQrisLoadError] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -113,6 +114,7 @@ export function CheckoutModal({
       setCashTendered(String(totals.total));
       setReferenceNo('');
       setErrorMsg(null);
+      setQrisLoadError(false);
       const half = Math.floor(totals.total / 2);
       setSplitRows([
         {
@@ -258,6 +260,10 @@ export function CheckoutModal({
     0
   );
 
+  const splitQrisAmount = splitRows
+    .filter((r) => r.method === 'qris')
+    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+
   const hasQrisInSplit =
     mode === 'split' && splitRows.some((r) => r.method === 'qris');
 
@@ -335,6 +341,28 @@ export function CheckoutModal({
       setIsSubmitting(false);
     }
   };
+
+  const renderQrisPreview = (amountLabel?: number) => (
+    <div className="flex w-full flex-col items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-center">
+      {qrisLoadError ? (
+        <div className="flex min-h-48 w-full items-center justify-center rounded-xl border border-dashed border-rose-200 bg-rose-50/60 p-3 text-xs font-medium text-rose-600">
+          QRIS image not found ({qrisImageUrl})
+        </div>
+      ) : (
+        <img
+          src={qrisImageUrl}
+          alt="QRIS Payment Code"
+          onError={() => setQrisLoadError(true)}
+          className="h-auto w-full rounded-xl border border-slate-200 bg-white object-contain p-1.5"
+        />
+      )}
+      {amountLabel !== undefined && (
+        <p className="text-xs font-semibold text-slate-800">
+          Scan QRIS: {formatCurrency(amountLabel)}
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
@@ -448,16 +476,7 @@ export function CheckoutModal({
               </div>
             ) : (
               <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <div className="flex flex-col items-center gap-2 text-center">
-                  <img
-                    src={qrisImageUrl}
-                    alt="QRIS Code"
-                    className="h-52 w-52 rounded-xl border border-slate-200 bg-white object-contain p-2"
-                  />
-                  <p className="text-xs font-semibold text-slate-800">
-                    Scan QRIS: {formatCurrency(totals.total)}
-                  </p>
-                </div>
+                {renderQrisPreview(totals.total)}
 
                 <div>
                   <label className="block text-xs font-medium text-slate-600">
@@ -516,18 +535,7 @@ export function CheckoutModal({
               </div>
             ))}
 
-            {hasQrisInSplit && (
-              <div className="flex flex-col items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-center">
-                <img
-                  src={qrisImageUrl}
-                  alt="QRIS Code"
-                  className="h-44 w-44 rounded-xl border border-slate-200 bg-white object-contain p-2"
-                />
-                <span className="text-[11px] font-medium text-slate-600">
-                  Scan QRIS for QRIS portion
-                </span>
-              </div>
-            )}
+            {hasQrisInSplit && renderQrisPreview(splitQrisAmount)}
 
             <button
               type="button"

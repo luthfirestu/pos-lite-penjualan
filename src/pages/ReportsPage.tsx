@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, Download } from 'lucide-react';
-import { db } from '../db/schema';
+import { db, type Product, type TransactionRecord } from '../db/schema';
 
+const EMPTY_PRODUCTS: Product[] = [];
+const EMPTY_TRANSACTIONS: TransactionRecord[] = [];
 const PRODUCT_BAR_COLORS = [
   '#059669', // emerald-600
   '#2563eb', // blue-600
@@ -45,7 +47,9 @@ export function ReportsPage() {
     useLiveQuery(async () => {
       const all = await db.transactions.toArray();
       return all.filter((t) => !t.isDeleted);
-    }, []) ?? [];
+    }, []) ?? EMPTY_TRANSACTIONS;
+
+  const products = useLiveQuery(() => db.products.toArray(), []) ?? EMPTY_PRODUCTS;
 
   const summary = useMemo(() => {
     let grossSales = 0;
@@ -54,11 +58,19 @@ export function ReportsPage() {
     let netSales = 0;
     let grossProfit = 0;
 
+    const productNameById = new Map(
+      products.map((product) => [product.id, product.name])
+    );
     const byPayment = new Map<string, number>();
     const byProduct = new Map<
       string,
-      { name: string; qty: number; revenue: number }
+      { id: string; name: string; qty: number; revenue: number }
     >();
+    const bonusByProduct = new Map<
+      string,
+      { id: string; name: string; qty: number }
+    >();
+    let totalBonusQty = 0;
 
     for (const trx of transactions) {
       if (trx.status === 'refunded') {
@@ -76,6 +88,28 @@ export function ReportsPage() {
       }
 
       for (const item of trx.items) {
+        const isBonus = item.isBonus ?? item.lineId.endsWith('__bonus');
+        const name =
+          productNameById.get(item.productId) ??
+          (isBonus
+            ? item.productName.replace(/ \(Bonus\)$/, '')
+            : item.productName);
+
+        if (isBonus) {
+          const existingBonus = bonusByProduct.get(item.productId);
+          totalBonusQty += item.qty;
+          if (existingBonus) {
+            existingBonus.qty += item.qty;
+          } else {
+            bonusByProduct.set(item.productId, {
+              id: item.productId,
+              name,
+              qty: item.qty,
+            });
+          }
+          continue;
+        }
+
         const lineRevenue = Math.max(
           0,
           item.unitPrice * item.qty - item.discountAmount
@@ -86,7 +120,8 @@ export function ReportsPage() {
           existing.revenue += lineRevenue;
         } else {
           byProduct.set(item.productId, {
-            name: item.productName,
+            id: item.productId,
+            name,
             qty: item.qty,
             revenue: lineRevenue,
           });
@@ -100,12 +135,16 @@ export function ReportsPage() {
       totalRefund,
       netSales,
       grossProfit,
+      totalBonusQty,
       paymentRows: Array.from(byPayment.entries()),
       productRows: Array.from(byProduct.values()).sort(
         (a, b) => b.revenue - a.revenue
       ),
+      bonusRows: Array.from(bonusByProduct.values()).sort(
+        (a, b) => b.qty - a.qty
+      ),
     };
-  }, [transactions]);
+  }, [products, transactions]);
 
   const maxProductRevenue = useMemo(() => {
     if (summary.productRows.length === 0) return 0;
@@ -126,6 +165,7 @@ export function ReportsPage() {
         { Metric: 'Refunds', Amount: -summary.totalRefund },
         { Metric: 'Net Sales', Amount: summary.netSales },
         { Metric: 'Gross Profit (Est.)', Amount: summary.grossProfit },
+        { Metric: 'Bonus Items', Amount: summary.totalBonusQty },
       ];
 
       const transactionRows = transactions.map((t) => ({
@@ -143,6 +183,10 @@ export function ReportsPage() {
         Product: row.name,
         'Qty Sold': row.qty,
         Revenue: row.revenue,
+      }));
+      const bonusProductRows = summary.bonusRows.map((row) => ({
+        Product: row.name,
+        'Qty Given as Bonus': row.qty,
       }));
 
       const dateStamp = new Date().toISOString().slice(0, 10);
@@ -178,6 +222,14 @@ export function ReportsPage() {
           ],
           rows: productSalesRows,
         },
+        {
+          name: 'Bonus Products',
+          columns: [
+            { header: 'Product', width: 30 },
+            { header: 'Qty Given as Bonus', width: 22 },
+          ],
+          rows: bonusProductRows,
+        },
       ]);
       await downloadExcelWorkbook(workbook, `sales-report-${dateStamp}.xlsx`);
     } catch (error) {
@@ -211,7 +263,7 @@ export function ReportsPage() {
       </div>
 
       {/* Summary Metrics */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-xs text-slate-500">Gross Sales</p>
           <p className="mt-1 text-base font-bold text-slate-900">
@@ -244,6 +296,13 @@ export function ReportsPage() {
           <p className="text-xs text-slate-500">Gross Profit (Est.)</p>
           <p className="mt-1 text-base font-bold text-sky-700">
             {formatCurrency(summary.grossProfit)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-4">
+          <p className="text-xs font-medium text-violet-800">Bonus Items</p>
+          <p className="mt-1 text-base font-bold text-violet-900">
+            {summary.totalBonusQty}
           </p>
         </div>
       </div>
@@ -310,7 +369,7 @@ export function ReportsPage() {
 
                     return (
                       <div
-                        key={row.name}
+                        key={row.id}
                         className="group flex min-w-[52px] flex-1 flex-col items-center justify-end"
                       >
                         <span className="mb-1 text-[10px] font-semibold text-slate-600">
@@ -343,7 +402,7 @@ export function ReportsPage() {
                   const barColor = getProductColor(idx);
                   return (
                     <div
-                      key={row.name}
+                      key={row.id}
                       className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5"
                     >
                       <div className="flex items-center gap-2.5">
@@ -369,6 +428,34 @@ export function ReportsPage() {
               </div>
             </>
           )}
+        </div>
+
+        {/* Bonus Products */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <h2 className="text-sm font-bold text-slate-900">
+            Products Given as Bonus
+          </h2>
+          <div className="mt-3 space-y-2 text-xs">
+            {summary.bonusRows.length === 0 ? (
+              <p className="py-4 text-center text-slate-400">
+                No bonus items yet.
+              </p>
+            ) : (
+              summary.bonusRows.map((row) => (
+                <div
+                  key={row.id}
+                  className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5"
+                >
+                  <span className="font-semibold text-slate-700">
+                    {row.name}
+                  </span>
+                  <span className="font-bold text-violet-700">
+                    {row.qty} {row.qty === 1 ? 'item' : 'items'}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </div>

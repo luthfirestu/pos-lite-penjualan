@@ -1,11 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Receipt, RotateCcw, X, Search, Download } from 'lucide-react';
+import {
+  Receipt,
+  RotateCcw,
+  X,
+  Search,
+  Download,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+} from 'lucide-react';
 import {
   db,
   type Product,
   type TransactionRecord,
 } from '../db/schema';
+
+const PAGE_SIZE = 10;
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -24,8 +35,29 @@ function formatPurchasedItemsSummary(trx: TransactionRecord): string {
     .join(', ');
 }
 
+function getMonthYearKey(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '0000-00';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+function formatMonthYearLabel(monthYearKey: string): string {
+  const [yearStr, monthStr] = monthYearKey.split('-');
+  const year = Number(yearStr);
+  const monthIndex = Number(monthStr) - 1;
+  if (!year || monthIndex < 0 || monthIndex > 11) return monthYearKey;
+  return new Date(year, monthIndex, 1).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 export function ReceiptsPage() {
   const [searchReceipt, setSearchReceipt] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [pageByMonth, setPageByMonth] = useState<Record<string, number>>({});
   const [selectedTrx, setSelectedTrx] = useState<TransactionRecord | null>(
     null
   );
@@ -38,15 +70,62 @@ export function ReceiptsPage() {
       return all.filter((t) => !t.isDeleted);
     }, []) ?? [];
 
+  const availableMonths = useMemo(() => {
+    const unique = new Set<string>();
+    for (const trx of transactions) {
+      unique.add(getMonthYearKey(trx.createdAt));
+    }
+    return Array.from(unique).sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
+
   const filtered = useMemo(() => {
     const q = searchReceipt.trim().toLowerCase();
-    if (!q) return transactions;
-    return transactions.filter(
-      (t) =>
+    return transactions.filter((t) => {
+      const matchesMonth =
+        selectedMonth === 'all' || getMonthYearKey(t.createdAt) === selectedMonth;
+      if (!matchesMonth) return false;
+      if (!q) return true;
+      return (
         t.receiptNo.toLowerCase().includes(q) ||
         t.items.some((i) => i.productName.toLowerCase().includes(q))
-    );
-  }, [transactions, searchReceipt]);
+      );
+    });
+  }, [transactions, searchReceipt, selectedMonth]);
+
+  const groupedByMonth = useMemo(() => {
+    const groupsMap = new Map<string, TransactionRecord[]>();
+    for (const trx of filtered) {
+      const key = getMonthYearKey(trx.createdAt);
+      const list = groupsMap.get(key) ?? [];
+      list.push(trx);
+      groupsMap.set(key, list);
+    }
+
+    return Array.from(groupsMap.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([monthKey, items]) => ({
+        monthKey,
+        label: formatMonthYearLabel(monthKey),
+        items,
+      }));
+  }, [filtered]);
+
+  useEffect(() => {
+    setPageByMonth({});
+  }, [searchReceipt, selectedMonth]);
+
+  const getPageForMonth = (monthKey: string, totalItems: number): number => {
+    const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+    const current = pageByMonth[monthKey] ?? 1;
+    return Math.min(Math.max(1, current), totalPages);
+  };
+
+  const setPageForMonth = (monthKey: string, nextPage: number) => {
+    setPageByMonth((prev) => ({
+      ...prev,
+      [monthKey]: nextPage,
+    }));
+  };
 
   const handleExportExcel = async () => {
     if (filtered.length === 0 || exporting) return;
@@ -214,7 +293,7 @@ export function ReceiptsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="mx-auto max-w-6xl space-y-4 pb-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex items-center gap-2">
           <Receipt className="h-5 w-5 text-emerald-600" />
@@ -222,7 +301,24 @@ export function ReceiptsPage() {
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-72">
+          <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+            <Calendar className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Filter by month and year"
+              className="bg-transparent font-medium text-slate-800 focus:outline-none"
+            >
+              <option value="all">All Months</option>
+              {availableMonths.map((monthKey) => (
+                <option key={monthKey} value={monthKey}>
+                  {formatMonthYearLabel(monthKey)}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -245,80 +341,162 @@ export function ReceiptsPage() {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500">
-              <th className="px-4 py-3">Receipt No.</th>
-              <th className="px-4 py-3">Date &amp; Time</th>
-              <th className="px-4 py-3">Purchased Items</th>
-              <th className="px-4 py-3">Payment</th>
-              <th className="px-4 py-3">Total</th>
-              <th className="px-4 py-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {filtered.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
-                  No receipts recorded yet.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((trx) => {
-                const totalQty = trx.items.reduce((s, i) => s + i.qty, 0);
-                return (
-                  <tr
-                    key={trx.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSelectedTrx(trx)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelectedTrx(trx);
-                      }
-                    }}
-                    className="cursor-pointer transition hover:bg-emerald-50/40 active:bg-slate-100/70"
-                  >
-                    <td className="px-4 py-3 font-semibold text-slate-900">
-                      {trx.receiptNo}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {new Date(trx.createdAt).toLocaleString('id-ID')}
-                    </td>
-                    <td className="max-w-xs px-4 py-3 text-slate-700">
-                      <p className="line-clamp-2 font-medium text-slate-800">
-                        {formatPurchasedItemsSummary(trx)}
-                      </p>
-                      <span className="text-[11px] text-slate-400">
-                        {totalQty} {totalQty === 1 ? 'item' : 'items'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 uppercase text-slate-600">
-                      {trx.payments.map((p) => p.method).join(', ')}
-                    </td>
-                    <td className="px-4 py-3 font-bold text-emerald-700">
-                      {formatCurrency(trx.total)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          trx.status === 'refunded'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
+      {groupedByMonth.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-xs text-slate-400 shadow-2xs">
+          No receipts recorded yet.
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {groupedByMonth.map(({ monthKey, label, items }) => {
+            const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+            const currentPage = getPageForMonth(monthKey, items.length);
+            const startIndex = (currentPage - 1) * PAGE_SIZE;
+            const paginatedItems = items.slice(
+              startIndex,
+              startIndex + PAGE_SIZE
+            );
+            const monthTotalAmount = items
+              .filter((t) => t.status !== 'refunded')
+              .reduce((sum, t) => sum + t.total, 0);
+
+            return (
+              <section
+                key={monthKey}
+                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
+              >
+                {/* Month & Year Group Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {label}
+                    </h2>
+                    <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                      {items.length} {items.length === 1 ? 'trx' : 'trx'}
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-emerald-700">
+                    Net: {formatCurrency(monthTotalAmount)}
+                  </p>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/50 text-slate-500">
+                        <th className="px-4 py-2.5">Receipt No.</th>
+                        <th className="px-4 py-2.5">Date &amp; Time</th>
+                        <th className="px-4 py-2.5">Purchased Items</th>
+                        <th className="px-4 py-2.5">Payment</th>
+                        <th className="px-4 py-2.5">Total</th>
+                        <th className="px-4 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {paginatedItems.map((trx) => {
+                        const totalQty = trx.items.reduce(
+                          (s, i) => s + i.qty,
+                          0
+                        );
+                        return (
+                          <tr
+                            key={trx.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setSelectedTrx(trx)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedTrx(trx);
+                              }
+                            }}
+                            className="cursor-pointer transition hover:bg-emerald-50/40 active:bg-slate-100/70"
+                          >
+                            <td className="px-4 py-3 font-semibold text-slate-900">
+                              {trx.receiptNo}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600">
+                              {new Date(trx.createdAt).toLocaleString('id-ID')}
+                            </td>
+                            <td className="max-w-xs px-4 py-3 text-slate-700">
+                              <p className="line-clamp-2 font-medium text-slate-800">
+                                {formatPurchasedItemsSummary(trx)}
+                              </p>
+                              <span className="text-[11px] text-slate-400">
+                                {totalQty} {totalQty === 1 ? 'item' : 'items'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 uppercase text-slate-600">
+                              {trx.payments.map((p) => p.method).join(', ')}
+                            </td>
+                            <td className="px-4 py-3 font-bold text-emerald-700">
+                              {formatCurrency(trx.total)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                  trx.status === 'refunded'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                {trx.status === 'refunded'
+                                  ? 'Refunded'
+                                  : 'Completed'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pagination Bar per Month */}
+                {items.length > PAGE_SIZE && (
+                  <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-4 py-2.5 text-xs">
+                    <span className="text-[11px] text-slate-500">
+                      Showing {startIndex + 1}–
+                      {Math.min(startIndex + PAGE_SIZE, items.length)} of{' '}
+                      {items.length}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={currentPage <= 1}
+                        onClick={() =>
+                          setPageForMonth(monthKey, currentPage - 1)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        {trx.status === 'refunded' ? 'Refunded' : 'Completed'}
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        <span>Prev</span>
+                      </button>
+
+                      <span className="px-2 text-[11px] font-semibold text-slate-700">
+                        {currentPage} / {totalPages}
                       </span>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+
+                      <button
+                        type="button"
+                        disabled={currentPage >= totalPages}
+                        onClick={() =>
+                          setPageForMonth(monthKey, currentPage + 1)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
 
       {/* Receipt Detail Modal */}
       {selectedTrx && (
