@@ -45,13 +45,13 @@ describe('receipt printer formatting', () => {
     expect(text).toContain('KEDAI KOPI');
     expect(text).toContain('Coffee (Large)');
     expect(text).toContain('2 x Rp15.000');
-    expect(text).toContain('Diskon item');
-    expect(text).toContain('Diskon produk');
+    expect(text).toContain('Item discount');
+    expect(text).toContain('Product discount');
     expect(text).toContain('Rp30.000');
     expect(text).toContain('Subtotal');
-    expect(text).toContain('Diskon');
-    expect(text).toContain('Bayar (CASH)');
-    expect(text).toContain('Kembalian');
+    expect(text).toContain('discount');
+    expect(text).toContain('Paid (CASH)');
+    expect(text).toContain('Change');
     expect(text).toContain('Sampai jumpa');
   });
 

@@ -26,7 +26,7 @@ function centerText(text: string, width: number): string {
 
 export function buildReceiptText(
   trx: TransactionRecord,
-  info: ReceiptStoreInfo = { storeName: 'TOKO POS', paperWidthChars: 32 }
+  info: ReceiptStoreInfo = { storeName: 'PT Nyalindung', paperWidthChars: 32 }
 ): string {
   const width = info.paperWidthChars ?? 32;
   const divider = '-'.repeat(width);
@@ -37,9 +37,9 @@ export function buildReceiptText(
     lines.push(centerText(info.address, width));
   }
   lines.push(divider);
-  lines.push(`Struk : ${trx.receiptNo}`);
-  lines.push(`Waktu : ${new Date(trx.createdAt).toLocaleString('id-ID')}`);
-  lines.push(`Status: ${trx.status.toUpperCase()}`);
+  lines.push(`Receipt: ${trx.receiptNo}`);
+  lines.push(`Time   : ${new Date(trx.createdAt).toLocaleString('en-GB')}`);
+  lines.push(`Status : ${trx.status.toUpperCase()}`);
   lines.push(divider);
 
   for (const item of trx.items) {
@@ -58,7 +58,7 @@ export function buildReceiptText(
     if (item.discountAmount > 0) {
       lines.push(
         padLine(
-          '  Diskon item',
+          '  Item discount',
           `-${formatRupiahPlain(item.discountAmount)}`,
           width
         )
@@ -83,7 +83,7 @@ export function buildReceiptText(
   if (itemDiscountTotal > 0) {
     lines.push(
       padLine(
-        'Diskon produk',
+        'Product discount',
         `-${formatRupiahPlain(itemDiscountTotal)}`,
         width
       )
@@ -92,12 +92,12 @@ export function buildReceiptText(
 
   if (orderDiscountTotal > 0) {
     lines.push(
-      padLine('Diskon', `-${formatRupiahPlain(orderDiscountTotal)}`, width)
+      padLine('Discount', `-${formatRupiahPlain(orderDiscountTotal)}`, width)
     );
   }
 
   if (trx.taxAmount > 0) {
-    lines.push(padLine('Pajak', formatRupiahPlain(trx.taxAmount), width));
+    lines.push(padLine('Tax', formatRupiahPlain(trx.taxAmount), width));
   }
 
   lines.push(padLine('TOTAL', formatRupiahPlain(trx.total), width));
@@ -105,18 +105,18 @@ export function buildReceiptText(
 
   for (const p of trx.payments) {
     lines.push(
-      padLine(`Bayar (${p.method.toUpperCase()})`, formatRupiahPlain(p.amount), width)
+      padLine(`Paid (${p.method.toUpperCase()})`, formatRupiahPlain(p.amount), width)
     );
     if (p.changeAmount && p.changeAmount > 0) {
       lines.push(
-        padLine('Kembalian', formatRupiahPlain(p.changeAmount), width)
+        padLine('Change', formatRupiahPlain(p.changeAmount), width)
       );
     }
   }
 
   lines.push(divider);
   lines.push(
-    centerText(info.footerNote ?? 'Terima kasih atas kunjungan Anda!', width)
+    centerText(info.footerNote ?? 'Thank you for your visit!', width)
   );
   lines.push('\n\n');
 
@@ -140,7 +140,7 @@ export function buildEscPosBytes(receiptText: string): Uint8Array {
 
 export function printReceiptViaBrowser(
   trx: TransactionRecord,
-  info: ReceiptStoreInfo = { storeName: 'TOKO POS', paperWidthChars: 32 }
+  info: ReceiptStoreInfo = { storeName: 'PT Nyalindung', paperWidthChars: 32 }
 ): void {
   if (typeof window === 'undefined') return;
 
@@ -155,7 +155,7 @@ export function printReceiptViaBrowser(
     <!doctype html>
     <html>
       <head>
-        <title>Struk ${trx.receiptNo}</title>
+        <title>Receipt ${trx.receiptNo}</title>
         <style>
           body {
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

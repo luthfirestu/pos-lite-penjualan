@@ -191,7 +191,7 @@ export function ReceiptsPage() {
         const totalQty = trx.items.reduce((sum, item) => sum + item.qty, 0);
         return {
           'Receipt No.': trx.receiptNo,
-          'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
+          'Date & Time': new Date(trx.createdAt).toLocaleString('en-GB'),
           Sales: salesNameOf(trx),
           Customer: trx.customerName ?? '',
           'Items Purchased': formatPurchasedItemsSummary(trx),
@@ -216,7 +216,7 @@ export function ReceiptsPage() {
           );
           return {
             'Receipt No.': trx.receiptNo,
-            'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
+            'Date & Time': new Date(trx.createdAt).toLocaleString('en-GB'),
             Sales: salesNameOf(trx),
             Customer: trx.customerName ?? '',
             Status: paymentStateLabel(getPaymentState(trx)),
@@ -517,7 +517,7 @@ export function ReceiptsPage() {
                               {trx.receiptNo}
                             </td>
                             <td className="px-4 py-3 text-slate-600">
-                              {new Date(trx.createdAt).toLocaleString('id-ID')}
+                              {new Date(trx.createdAt).toLocaleString('en-GB')}
                             </td>
                             {canSeeAllSales && (
                               <td className="px-4 py-3 font-medium text-slate-700">
@@ -630,7 +630,7 @@ export function ReceiptsPage() {
                   {selectedTrx.receiptNo}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {new Date(selectedTrx.createdAt).toLocaleString('id-ID')}
+                  {new Date(selectedTrx.createdAt).toLocaleString('en-GB')}
                   {' • '}
                   {salesNameOf(selectedTrx)}
                 </p>

@@ -196,7 +196,7 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
     if (!priceRequest) return;
     const price = Number(priceDraft);
     if (!priceDraft || Number.isNaN(price) || price <= 0) {
-      setPriceError('Harga wajib diisi dan lebih dari 0.');
+      setPriceError('Price is required and must be greater than 0.');
       return;
     }
     addToCart(
@@ -622,20 +622,20 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h4 className="text-base font-semibold text-slate-900">
-                  Harga Jual
+                  Selling Price
                 </h4>
                 <p className="text-xs text-slate-500">
                   {priceRequest.product.name}
                   {priceRequest.variant ? ` • ${priceRequest.variant.name}` : ''}
                   {(priceRequest.product.soldBy ?? 'each') === 'weight'
-                    ? ' (per unit berat)'
+                    ? ' (per unit of weight)'
                     : ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closePriceModal}
-                aria-label="Batal"
+                aria-label="Cancel"
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
@@ -644,13 +644,13 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
 
             <label className="mt-4 block">
               <span className="mb-1.5 block text-xs font-medium text-slate-600">
-                Harga per item (Rp)
+                Price per item (Rp)
               </span>
               <input
                 type="text"
                 inputMode="numeric"
                 autoFocus
-                aria-label="Harga jual"
+                aria-label="Selling price"
                 value={
                   priceDraft ? Number(priceDraft).toLocaleString('id-ID') : ''
                 }
@@ -677,13 +677,13 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
                 onClick={closePriceModal}
                 className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="submit"
                 className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
               >
-                Tambah
+                Add
               </button>
             </div>
           </form>

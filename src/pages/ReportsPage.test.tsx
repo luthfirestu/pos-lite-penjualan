@@ -62,7 +62,7 @@ describe('sales report aggregation', () => {
     await waitFor(() =>
       expect(screen.getByText('Net Sales').parentElement).toHaveTextContent('180.000')
     );
-    expect(screen.queryByText('Penjualan per Sales')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sales by Salesperson')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Filter by sales')).not.toBeInTheDocument();
     unmount();
 
@@ -73,7 +73,7 @@ describe('sales report aggregation', () => {
     await waitFor(() =>
       expect(screen.getAllByText('Net Sales')[0].parentElement).toHaveTextContent('230.000')
     );
-    const breakdown = screen.getByText('Penjualan per Sales').closest('div')!.parentElement!;
+    const breakdown = screen.getByText('Sales by Salesperson').closest('div')!.parentElement!;
     expect(breakdown).toHaveTextContent('Budi');
     expect(breakdown).toHaveTextContent('Ani');
   });

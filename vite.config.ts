@@ -37,11 +37,11 @@ export default defineConfig(({ mode }) => {
         registerType: 'autoUpdate',
         manifest: {
           name: isStaging
-            ? 'POS Lite Penjualan (Staging)'
-            : 'POS Lite Penjualan',
-          short_name: isStaging ? 'POS Staging' : 'POS Kasir',
+            ? 'POS Lite (Staging)'
+            : 'POS Lite',
+          short_name: isStaging ? 'POS Staging' : 'POS Lite',
           description:
-            'Aplikasi Point of Sale offline-first untuk kasir, shift, stok, dan laporan.',
+            'Offline-first Point of Sale app for checkout, shifts, stock, and reports.',
           start_url: '/',
           scope: '/',
           display: 'standalone',

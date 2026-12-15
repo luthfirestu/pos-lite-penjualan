@@ -140,7 +140,7 @@ function PosApp({
     void revalidateSession(session).then((next) => {
       if (cancelled) return;
       if (!next) {
-        window.alert('Akun Anda dinonaktifkan atau dihapus. Silakan login ulang.');
+        window.alert('Your account has been deactivated or deleted. Please log in again.');
         onLogout();
         return;
       }
@@ -219,11 +219,11 @@ function PosApp({
           <div className="flex min-w-0 items-center gap-2">
             <img
               src="/logo-ny.jpg"
-              alt="POS Lite Penjualan"
+              alt="POS Lite"
               className="h-8 w-8 shrink-0 rounded-lg object-cover"
             />
             <span className="truncate text-sm font-semibold tracking-tight whitespace-nowrap text-emerald-700 sm:text-base">
-              POS Lite Penjualan
+              POS Lite
             </span>
           </div>
 
@@ -302,12 +302,12 @@ function PosApp({
           <button
             type="button"
             onClick={onLogout}
-            title="Keluar"
-            aria-label="Keluar"
+            title="Log out"
+            aria-label="Log out"
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700"
           >
             <LogOut className="h-4 w-4" />
-            <span className="hidden sm:inline">Keluar</span>
+            <span className="hidden sm:inline">Log out</span>
           </button>
         </div>
       </header>

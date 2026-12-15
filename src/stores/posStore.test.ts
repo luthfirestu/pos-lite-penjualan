@@ -192,7 +192,7 @@ describe('POS cart and checkout logic', () => {
   it('rejects empty checkout without writing a transaction', async () => {
     await expect(
       usePosStore.getState().checkout({ payments: [] })
-    ).rejects.toThrow('Keranjang masih kosong.');
+    ).rejects.toThrow('The cart is empty.');
     expect(await db.transactions.count()).toBe(0);
   });
 

@@ -9,7 +9,7 @@ import {
 
 /** Identitas toko yang tampil di kepala invoice (layar & PDF). */
 export const INVOICE_COMPANY = {
-  name: 'POS Lite Penjualan',
+  name: 'PT Nyalindung',
   logoUrl: '/logo-ny.jpg',
   qrisImageUrl: '/qris-ny.jpg',
   qrisInstruction:
@@ -70,7 +70,7 @@ export function formatCurrency(value: number): string {
 }
 
 export function formatInvoiceDate(date: Date): string {
-  return date.toLocaleString('id-ID', {
+  return date.toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -157,7 +157,7 @@ export function showsQrisPayment(invoice: InvoiceData): boolean {
 
 export function formatPaidDate(iso: string | undefined, fallback: Date): string {
   const date = iso ? new Date(iso) : fallback;
-  return date.toLocaleDateString('id-ID', {
+  return date.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',

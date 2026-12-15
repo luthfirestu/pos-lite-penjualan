@@ -18,7 +18,7 @@ describe('application access', () => {
     render(<App />);
 
     expect(
-      screen.getByRole('heading', { name: 'Selamat datang' })
+      screen.getByRole('heading', { name: 'Welcome' })
     ).toBeInTheDocument();
     expect(screen.queryByText('Sales')).not.toBeInTheDocument();
     expect(screen.queryByText('Receipts')).not.toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('application access', () => {
 
     render(<App />);
     expect(screen.getAllByText('Dashboard').length).toBeGreaterThan(0);
-    expect(screen.getByText(/Selamat (pagi|siang|sore|malam), Admin/)).toBeInTheDocument();
+    expect(screen.getByText(/Good (morning|afternoon|evening), Admin/)).toBeInTheDocument();
     expect(screen.queryByText('Reports')).not.toBeInTheDocument();
   });
 

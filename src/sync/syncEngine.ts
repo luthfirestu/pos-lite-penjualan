@@ -182,7 +182,7 @@ function buildRemoteRow(
     case 'shifts':
       return {
         id: entityId,
-        cashier_name: String(payloadObj.cashierName ?? 'Kasir'),
+        cashier_name: String(payloadObj.cashierName ?? 'Cashier'),
         opened_at: String(payloadObj.openedAt ?? updatedAt),
         closed_at: payloadObj.closedAt ? String(payloadObj.closedAt) : null,
         opening_cash: Number(payloadObj.openingCash ?? 0),
@@ -268,7 +268,7 @@ export async function runSync(
       pulled: 0,
       failed: 0,
       skipped: true,
-      message: 'Sinkronisasi sedang berjalan.',
+      message: 'Sync is already running.',
     };
   }
 
@@ -281,7 +281,7 @@ export async function runSync(
         pulled: 0,
         failed: 0,
         skipped: true,
-        message: 'Perangkat sedang offline.',
+        message: 'The device is offline.',
       };
     }
 
@@ -293,7 +293,7 @@ export async function runSync(
         failed: 0,
         skipped: true,
         message:
-          'Kredensial Supabase (VITE_SUPABASE_URL / ANON_KEY) belum diatur.',
+          'Supabase credentials (VITE_SUPABASE_URL / ANON_KEY) are not configured.',
       };
     }
 
@@ -361,7 +361,7 @@ export async function runSync(
           failed += 1;
           lastErrorMessage = getErrorMessage(
             err,
-            'Tabel Supabase tidak ditemukan.'
+            'Supabase table not found.'
           );
           if (item.id !== undefined) {
             await db.syncQueue.update(item.id, {
@@ -374,7 +374,7 @@ export async function runSync(
         failed += 1;
         lastErrorMessage = getErrorMessage(
           err,
-          'Terjadi kesalahan sinkronisasi.'
+          'A sync error occurred.'
         );
         if (item.id !== undefined) {
           await db.syncQueue.update(item.id, {
@@ -409,7 +409,7 @@ export async function runSync(
           failed += 1;
           lastErrorMessage = getErrorMessage(
             error,
-            `Gagal mengambil data ${tableName} dari server.`
+            `Failed to fetch ${tableName} data from the server.`
           );
           pullFailed = true;
           break;
@@ -417,7 +417,7 @@ export async function runSync(
 
         if (!Array.isArray(page)) {
           failed += 1;
-          lastErrorMessage = `Data ${tableName} dari server tidak valid.`;
+          lastErrorMessage = `Invalid ${tableName} data from the server.`;
           pullFailed = true;
           break;
         }
@@ -492,7 +492,7 @@ export async function runSync(
       failed,
       message:
         failed > 0
-          ? `Sinkronisasi gagal untuk ${failed} data. ${lastErrorMessage}`
+          ? `Sync failed for ${failed} records. ${lastErrorMessage}`
           : undefined,
     };
   } finally {

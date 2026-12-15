@@ -12,7 +12,14 @@ import { getAmountDue } from './payment';
  * akses database) supaya mudah dites; halaman cukup mengirim data dari Dexie.
  */
 
-export type PeriodKey = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth';
+export type PeriodKey =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'month'
+  | 'lastMonth'
+  | 'pickMonth';
 
 export interface DateRange {
   /** Inklusif. */
@@ -34,13 +41,35 @@ export interface PeriodInfo {
 }
 
 export const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
-  { key: 'today', label: 'Hari ini' },
-  { key: 'yesterday', label: 'Kemarin' },
-  { key: '7d', label: '7 hari' },
-  { key: '30d', label: '30 hari' },
-  { key: 'month', label: 'Bulan ini' },
-  { key: 'lastMonth', label: 'Bulan lalu' },
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: '7d', label: '7 days' },
+  { key: '30d', label: '30 days' },
+  { key: 'month', label: 'This month' },
+  { key: 'lastMonth', label: 'Last month' },
+  { key: 'pickMonth', label: 'Pick month' },
 ];
+
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** Bulan-tahun pilihan untuk periode 'pickMonth'. month: 0..11. */
+export interface MonthYear {
+  year: number;
+  month: number;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -58,11 +87,29 @@ function startOfMonth(date: Date, offsetMonths = 0): Date {
   return new Date(date.getFullYear(), date.getMonth() + offsetMonths, 1);
 }
 
-export function getPeriod(key: PeriodKey, now: Date = new Date()): PeriodInfo {
+export function getPeriod(
+  key: PeriodKey,
+  now: Date = new Date(),
+  picked?: MonthYear
+): PeriodInfo {
   const today = startOfDay(now);
   const label = PERIOD_OPTIONS.find((p) => p.key === key)?.label ?? key;
 
   switch (key) {
+    case 'pickMonth': {
+      // Satu bulan penuh pilihan user, dibandingkan dengan bulan sebelumnya.
+      const year = picked?.year ?? now.getFullYear();
+      const month = picked?.month ?? now.getMonth();
+      const from = new Date(year, month, 1);
+      return {
+        key,
+        label: `${MONTH_NAMES[from.getMonth()]} ${from.getFullYear()}`,
+        compareLabel: 'vs the previous month',
+        current: { from, to: new Date(year, month + 1, 1) },
+        previous: { from: new Date(year, month - 1, 1), to: from },
+        bucket: 'day',
+      };
+    }
     case 'today': {
       // Bandingkan dengan kemarin sampai jam yang sama, supaya adil.
       const elapsed = now.getTime() - today.getTime();
@@ -70,7 +117,7 @@ export function getPeriod(key: PeriodKey, now: Date = new Date()): PeriodInfo {
       return {
         key,
         label,
-        compareLabel: 'vs kemarin di jam yang sama',
+        compareLabel: 'vs yesterday at the same time',
         current: { from: today, to: addDays(today, 1) },
         previous: { from: yesterday, to: new Date(yesterday.getTime() + elapsed) },
         bucket: 'hour',
@@ -81,7 +128,7 @@ export function getPeriod(key: PeriodKey, now: Date = new Date()): PeriodInfo {
       return {
         key,
         label,
-        compareLabel: 'vs hari sebelumnya',
+        compareLabel: 'vs the previous day',
         current: { from: yesterday, to: today },
         previous: { from: addDays(today, -2), to: yesterday },
         bucket: 'hour',
@@ -94,7 +141,7 @@ export function getPeriod(key: PeriodKey, now: Date = new Date()): PeriodInfo {
       return {
         key,
         label,
-        compareLabel: `vs ${days} hari sebelumnya`,
+        compareLabel: `vs the previous ${days} days`,
         current: { from, to: addDays(today, 1) },
         previous: { from: addDays(from, -days), to: from },
         bucket: 'day',
@@ -109,7 +156,7 @@ export function getPeriod(key: PeriodKey, now: Date = new Date()): PeriodInfo {
       return {
         key,
         label,
-        compareLabel: 'vs periode yang sama bulan lalu',
+        compareLabel: 'vs the same period last month',
         current: { from, to: startOfMonth(now, 1) },
         previous: { from: prevFrom, to: prevTo < from ? prevTo : from },
         bucket: 'day',
@@ -120,7 +167,7 @@ export function getPeriod(key: PeriodKey, now: Date = new Date()): PeriodInfo {
       return {
         key,
         label,
-        compareLabel: 'vs bulan sebelumnya',
+        compareLabel: 'vs the previous month',
         current: { from, to: startOfMonth(now) },
         previous: { from: startOfMonth(now, -2), to: from },
         bucket: 'day',
@@ -212,7 +259,7 @@ export interface TrendPoint {
   future: boolean;
 }
 
-const DAY_NAMES_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function bucketCount(range: DateRange, unit: BucketUnit): number {
   if (unit === 'hour') return 24;
@@ -251,7 +298,7 @@ export function buildTrend(
     return {
       key: `d${i}`,
       label: String(day.getDate()),
-      title: `${DAY_NAMES_SHORT[day.getDay()]}, ${day.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}`,
+      title: `${DAY_NAMES_SHORT[day.getDay()]}, ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`,
       value: 0,
       previous: 0,
       trxCount: 0,
@@ -399,9 +446,9 @@ export function receivables(transactions: TransactionRecord[], now: Date = new D
   }
   rows.sort((a, b) => b.ageDays - a.ageDays || b.due - a.due);
   const aging = [
-    { label: '0–7 hari', min: 0, max: 7 },
-    { label: '8–30 hari', min: 8, max: 30 },
-    { label: '> 30 hari', min: 31, max: Infinity },
+    { label: '0–7 days', min: 0, max: 7 },
+    { label: '8–30 days', min: 8, max: 30 },
+    { label: '> 30 days', min: 31, max: Infinity },
   ].map(({ label, min, max }) => {
     const inBucket = rows.filter((r) => r.ageDays >= min && r.ageDays <= max);
     return {
@@ -476,7 +523,10 @@ export interface InsightContext {
 }
 
 const TONE_ORDER: Record<InsightTone, number> = { critical: 0, warning: 1, good: 2, info: 3 };
-const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const plural = (n: number, word: string, many = `${word}s`) =>
+  `${n} ${n === 1 ? word : many}`;
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function pct(value: number): string {
   return `${Math.round(Math.abs(value) * 100)}%`;
@@ -485,7 +535,7 @@ function pct(value: number): string {
 function listNames(items: { name: string }[], max = 3): string {
   const names = items.slice(0, max).map((i) => i.name);
   const rest = items.length - names.length;
-  return rest > 0 ? `${names.join(', ')} +${rest} lainnya` : names.join(', ');
+  return rest > 0 ? `${names.join(', ')} +${rest} more` : names.join(', ');
 }
 
 export function buildInsights(ctx: InsightContext): Insight[] {
@@ -497,15 +547,15 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'sync-error',
       tone: 'critical',
-      title: `${ctx.syncErrors} data gagal sinkron`,
-      detail: 'Data ini belum tersimpan di server. Tekan tombol Sync saat online, atau cek koneksi perangkat.',
+      title: `${plural(ctx.syncErrors, 'record')} failed to sync`,
+      detail: 'This data has not been saved to the server yet. Press Sync while online, or check the device connection.',
     });
   } else if (ctx.syncPending > 10) {
     out.push({
       id: 'sync-pending',
       tone: 'info',
-      title: `${ctx.syncPending} perubahan menunggu sinkron`,
-      detail: 'Akan terkirim otomatis begitu perangkat online.',
+      title: `${plural(ctx.syncPending, 'change')} waiting to sync`,
+      detail: 'They will be sent automatically once the device is online.',
     });
   }
 
@@ -513,21 +563,21 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'stock-out',
       tone: 'critical',
-      title: `${ctx.stock.out.length} produk stok habis`,
+      title: `${plural(ctx.stock.out.length, 'product')} out of stock`,
       detail: listNames(ctx.stock.out),
-      action: { label: 'Kelola item', target: 'products' },
+      action: { label: 'Manage items', target: 'products' },
     });
   }
   if (ctx.stock.low.length > 0) {
     out.push({
       id: 'stock-low',
       tone: 'warning',
-      title: `${ctx.stock.low.length} produk hampir habis`,
+      title: `${plural(ctx.stock.low.length, 'product')} running low`,
       detail: ctx.stock.low
         .slice(0, 3)
-        .map((p) => `${p.name} (sisa ${p.stock})`)
-        .join(', ') + (ctx.stock.low.length > 3 ? ` +${ctx.stock.low.length - 3} lainnya` : ''),
-      action: { label: 'Kelola item', target: 'products' },
+        .map((p) => `${p.name} (${p.stock} left)`)
+        .join(', ') + (ctx.stock.low.length > 3 ? ` +${ctx.stock.low.length - 3} more` : ''),
+      action: { label: 'Manage items', target: 'products' },
     });
   }
 
@@ -535,9 +585,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'receivable-overdue',
       tone: ctx.receivable.aging[2].count > 0 ? 'critical' : 'warning',
-      title: `Piutang lewat 7 hari: ${fmt(ctx.receivable.overdueTotal)}`,
-      detail: `${ctx.receivable.overdueCount} invoice belum lunas lebih dari seminggu. Total piutang semua: ${fmt(ctx.receivable.total)}.`,
-      action: { label: 'Lihat receipts', target: 'transactions' },
+      title: `Receivables over 7 days: ${fmt(ctx.receivable.overdueTotal)}`,
+      detail: `${plural(ctx.receivable.overdueCount, 'invoice')} unpaid for more than a week. Total receivables: ${fmt(ctx.receivable.total)}.`,
+      action: { label: 'View receipts', target: 'transactions' },
     });
   }
 
@@ -545,9 +595,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'unprofitable',
       tone: 'warning',
-      title: `${ctx.unprofitable.length} produk dijual di bawah/sama dengan modal`,
+      title: `${plural(ctx.unprofitable.length, 'product')} sold at or below cost`,
       detail: listNames(ctx.unprofitable),
-      action: { label: 'Cek harga', target: 'products' },
+      action: { label: 'Check prices', target: 'products' },
     });
   }
 
@@ -557,21 +607,21 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'sales-trend',
       tone: up ? 'good' : 'warning',
-      title: `Penjualan ${up ? 'naik' : 'turun'} ${pct(salesChange)} ${ctx.period.compareLabel}`,
+      title: `Sales ${up ? 'up' : 'down'} ${pct(salesChange)} ${ctx.period.compareLabel}`,
       detail: up
-        ? `${fmt(current.netSales)} dibanding ${fmt(previous.netSales)}.`
-        : `${fmt(current.netSales)} dibanding ${fmt(previous.netSales)}. ${
+        ? `${fmt(current.netSales)} compared with ${fmt(previous.netSales)}.`
+        : `${fmt(current.netSales)} compared with ${fmt(previous.netSales)}. ${
             current.trxCount < previous.trxCount
-              ? 'Jumlah transaksi berkurang.'
-              : 'Jumlah transaksi tetap, tapi nilai per transaksi turun.'
+              ? 'Fewer transactions.'
+              : 'Same number of transactions, but lower value per transaction.'
           }`,
     });
   } else if (current.trxCount === 0 && ctx.period.key !== 'today') {
     out.push({
       id: 'no-sales',
       tone: 'warning',
-      title: 'Belum ada penjualan di periode ini',
-      detail: 'Pastikan semua perangkat sales sudah sinkron.',
+      title: 'No sales in this period yet',
+      detail: 'Make sure all sales devices have synced.',
     });
   }
 
@@ -581,9 +631,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       out.push({
         id: 'refund-rate',
         tone: 'warning',
-        title: `Tingkat refund ${pct(refundRate)}`,
-        detail: `${current.refundCount} transaksi direfund senilai ${fmt(current.refundTotal)}.`,
-        action: { label: 'Lihat receipts', target: 'transactions' },
+        title: `Refund rate ${pct(refundRate)}`,
+        detail: `${plural(current.refundCount, 'transaction')} refunded, worth ${fmt(current.refundTotal)}.`,
+        action: { label: 'View receipts', target: 'transactions' },
       });
     }
     if (current.grossSales > 0) {
@@ -592,8 +642,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
         out.push({
           id: 'discount-rate',
           tone: 'warning',
-          title: `Diskon memakan ${pct(discountRate)} penjualan kotor`,
-          detail: `Total diskon ${fmt(current.discountTotal)}. Margin kotor saat ini ${pct(current.margin)}.`,
+          title: `Discounts take ${pct(discountRate)} of gross sales`,
+          detail: `Total discounts ${fmt(current.discountTotal)}. Current gross margin ${pct(current.margin)}.`,
         });
       }
     }
@@ -601,8 +651,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       out.push({
         id: 'margin-drop',
         tone: 'warning',
-        title: `Margin turun dari ${pct(previous.margin)} ke ${pct(current.margin)}`,
-        detail: 'Cek diskon, harga modal, atau pergeseran ke produk margin rendah.',
+        title: `Margin dropped from ${pct(previous.margin)} to ${pct(current.margin)}`,
+        detail: 'Check discounts, cost prices, or a shift toward low-margin products.',
       });
     }
   }
@@ -612,8 +662,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'top-product',
       tone: 'info',
-      title: `Produk terlaris: ${ctx.topProduct.name}`,
-      detail: `${ctx.topProduct.qty} terjual, ${fmt(ctx.topProduct.value)} (${pct(share)} dari penjualan).`,
+      title: `Best-selling product: ${ctx.topProduct.name}`,
+      detail: `${ctx.topProduct.qty} sold, ${fmt(ctx.topProduct.value)} (${pct(share)} of sales).`,
     });
   }
 
@@ -622,8 +672,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'top-sales',
       tone: 'good',
-      title: `Sales terbaik: ${ctx.topSales.name}`,
-      detail: `${ctx.topSales.trxCount} transaksi, ${fmt(ctx.topSales.value)} (${pct(share)} dari total).`,
+      title: `Top salesperson: ${ctx.topSales.name}`,
+      detail: `${plural(ctx.topSales.trxCount, 'transaction')}, ${fmt(ctx.topSales.value)} (${pct(share)} of total).`,
     });
   }
 
@@ -631,9 +681,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'idle-sales',
       tone: 'info',
-      title: `${ctx.idleSales.length} sales belum ada transaksi`,
+      title: `${plural(ctx.idleSales.length, 'salesperson', 'salespeople')} with no transactions yet`,
       detail: listNames(ctx.idleSales.map((u) => ({ name: u.displayName || u.username }))),
-      action: { label: 'Kelola user', target: 'users' },
+      action: { label: 'Manage users', target: 'users' },
     });
   }
 
@@ -641,9 +691,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'stale-tickets',
       tone: 'info',
-      title: `${ctx.staleTickets.length} open ticket tertahan > 24 jam`,
-      detail: 'Keranjang tersimpan yang belum dibayar. Selesaikan atau hapus agar stok & laporan akurat.',
-      action: { label: 'Buka Sales', target: 'pos' },
+      title: `${plural(ctx.staleTickets.length, 'open ticket')} held > 24 hours`,
+      detail: 'Saved carts that have not been paid. Complete or delete them so stock & reports stay accurate.',
+      action: { label: 'Open Sales', target: 'pos' },
     });
   }
 
@@ -651,9 +701,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'slow-movers',
       tone: 'info',
-      title: `${ctx.slow.length} produk tidak terjual 30 hari`,
-      detail: `${listNames(ctx.slow)}. Pertimbangkan promo atau bundling.`,
-      action: { label: 'Lihat item', target: 'products' },
+      title: `${plural(ctx.slow.length, 'product')} not sold in 30 days`,
+      detail: `${listNames(ctx.slow)}. Consider a promotion or bundle.`,
+      action: { label: 'View items', target: 'products' },
     });
   }
 
@@ -662,8 +712,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'peak',
       tone: 'info',
-      title: `Jam paling ramai: ${DAY_NAMES[ctx.peak.day]} ${hh}:00`,
-      detail: 'Berdasarkan 4 minggu terakhir. Pastikan stok & staf siap di jam ini.',
+      title: `Busiest hour: ${DAY_NAMES[ctx.peak.day]} ${hh}:00`,
+      detail: 'Based on the last 4 weeks. Make sure stock & staff are ready at this time.',
     });
   }
 

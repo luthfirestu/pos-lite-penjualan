@@ -73,7 +73,7 @@ export function SalesFilterSelect({
         aria-label="Filter by sales"
         className="bg-transparent font-medium text-slate-800 focus:outline-none"
       >
-        <option value={ALL_SALES}>Semua Sales</option>
+        <option value={ALL_SALES}>All Sales</option>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
             {option.name}

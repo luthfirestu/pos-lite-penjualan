@@ -263,7 +263,7 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
 
       const transactionRows = transactions.map((t) => ({
         'Receipt No.': t.receiptNo,
-        'Date & Time': new Date(t.createdAt).toLocaleString('id-ID'),
+        'Date & Time': new Date(t.createdAt).toLocaleString('en-GB'),
         Sales: salesNameOf(t),
         Status: paymentStateLabel(getPaymentState(t)),
         Subtotal: t.subtotal,
@@ -370,8 +370,8 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         {embedded ? (
           <p className="text-xs text-slate-500">
-            Laporan penjualan &amp; laba kotor · {embedded.periodLabel} ·{' '}
-            {transactions.length} transaksi
+            Sales &amp; gross profit report · {embedded.periodLabel} ·{' '}
+            {transactions.length} transactions
           </p>
         ) : (
           <div className="flex items-center gap-2">
@@ -463,7 +463,7 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-emerald-600" />
               <h2 className="text-sm font-bold text-slate-900">
-                Penjualan per Sales
+                Sales by Salesperson
               </h2>
             </div>
             {summary.salesRows.length === 0 ? (
@@ -476,7 +476,7 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
                       <th className="px-3 py-2">Sales</th>
-                      <th className="px-3 py-2 text-right">Transaksi</th>
+                      <th className="px-3 py-2 text-right">Transactions</th>
                       <th className="px-3 py-2 text-right">Net Sales</th>
                       <th className="px-3 py-2 text-right">Gross Profit</th>
                       <th className="px-3 py-2 text-right">Refund</th>

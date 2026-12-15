@@ -82,18 +82,18 @@ describe('superuser dashboard', () => {
     await waitFor(() =>
       expect(screen.getByText('Net Sales', { selector: 'p' }).closest('div')).toHaveTextContent('160.000')
     );
-    expect(screen.getByText('Transaksi', { selector: 'p' }).closest('div')).toHaveTextContent('2');
-    expect(screen.getByText('Piutang (semua)').closest('button')).toHaveTextContent('100.000');
+    expect(screen.getByText('Transactions', { selector: 'p' }).closest('div')).toHaveTextContent('2');
+    expect(screen.getByText('Receivables (all)').closest('button')).toHaveTextContent('100.000');
 
-    const ranking = screen.getByText('Peringkat Sales').closest('section')!;
+    const ranking = screen.getByText('Sales Ranking').closest('section')!;
     expect(ranking).toHaveTextContent(/1\.\s*Budi/);
     expect(ranking).toHaveTextContent(/2\.\s*Ani/);
 
-    expect(screen.getByText('1 produk stok habis')).toBeInTheDocument();
-    expect(screen.getByText(/Piutang lewat 7 hari/)).toBeInTheDocument();
+    expect(screen.getByText('1 product out of stock')).toBeInTheDocument();
+    expect(screen.getByText(/Receivables over 7 days/)).toBeInTheDocument();
     expect(screen.getAllByText('Toko Maju').length).toBeGreaterThan(0);
 
-    await userEvent.click(screen.getByText('Piutang (semua)'));
+    await userEvent.click(screen.getByText('Receivables (all)'));
     expect(onNavigate).toHaveBeenCalledWith('transactions');
   });
 
@@ -112,12 +112,12 @@ describe('superuser dashboard', () => {
     ]);
 
     render(<DashboardPage />);
-    await userEvent.click(screen.getByRole('button', { name: /Laporan Detail/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Detailed Report/ }));
     await waitFor(() =>
       expect(screen.getAllByText('Net Sales')[0].parentElement).toHaveTextContent('100.000')
     );
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Bulan lalu' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Last month' }));
     await waitFor(() =>
       expect(screen.getAllByText('Net Sales')[0].parentElement).toHaveTextContent('70.000')
     );

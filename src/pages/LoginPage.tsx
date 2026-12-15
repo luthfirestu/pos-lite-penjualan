@@ -31,7 +31,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       if (syncResult && !syncResult.skipped && (await onLogin(username, password))) {
         return;
       }
-      setError('Username atau password salah, atau akun nonaktif.');
+      setError('Incorrect username or password, or the account is inactive.');
     } finally {
       setSubmitting(false);
     }
@@ -43,14 +43,14 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         <div className="mb-8 flex flex-col items-center text-center">
           <img
             src="/logo-ny.jpg"
-            alt="Logo POS Lite Penjualan"
+            alt="POS Lite logo"
             className="mb-5 h-16 w-16 rounded-2xl object-cover shadow-sm"
           />
           <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
-            Selamat datang
+            Welcome
           </h2>
           <p className="mt-2 text-sm leading-6 text-slate-500">
-            POS Lite Penjualan
+            POS Lite
           </p>
         </div>
 
@@ -71,7 +71,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               required
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              placeholder="Masukkan username"
+              placeholder="Enter username"
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10"
             />
           </div>
@@ -91,7 +91,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="Masukkan password"
+              placeholder="Enter password"
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10"
             />
           </div>
@@ -107,7 +107,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             disabled={submitting}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-600/20"
           >
-            {submitting ? 'Memeriksa...' : 'Masuk ke POS'}
+            {submitting ? 'Checking...' : 'Sign in to POS'}
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>

@@ -86,6 +86,15 @@ describe('getPeriod', () => {
     expect(inRange(new Date(2026, 11, 8, 23).toISOString(), p.current)).toBe(false);
     expect(inRange(new Date(2026, 11, 8, 23).toISOString(), p.previous)).toBe(true);
   });
+  it('covers a whole picked month and compares with the month before', () => {
+    const p = getPeriod('pickMonth', NOW, { year: 2025, month: 0 });
+    expect(p.label).toBe('January 2025');
+    expect(p.current.from).toEqual(new Date(2025, 0, 1));
+    expect(p.current.to).toEqual(new Date(2025, 1, 1));
+    expect(p.previous.from).toEqual(new Date(2024, 11, 1));
+    expect(p.previous.to).toEqual(new Date(2025, 0, 1));
+    expect(p.bucket).toBe('day');
+  });
 });
 
 describe('metrics', () => {
@@ -191,7 +200,7 @@ describe('insights', () => {
     });
     expect(insights[0].id).toBe('stock-out');
     const drop = insights.find((i) => i.id === 'sales-trend');
-    expect(drop?.title).toContain('turun 75%');
-    expect(drop?.detail).toContain('Jumlah transaksi berkurang');
+    expect(drop?.title).toContain('down 75%');
+    expect(drop?.detail).toContain('Fewer transactions');
   });
 });

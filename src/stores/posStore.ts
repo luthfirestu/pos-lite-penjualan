@@ -377,7 +377,7 @@ export const usePosStore = create<PosState>((set, get) => ({
     const { items, orderDiscountAmount, orderNote, customerName, activeTicketId } =
       get();
     if (items.length === 0) {
-      throw new Error('Keranjang masih kosong.');
+      throw new Error('The cart is empty.');
     }
 
     const totals = calculateCartTotals(items, orderDiscountAmount, taxRate);
