@@ -24,6 +24,7 @@ import {
   useSalesNameOf,
   useSalesOptions,
 } from '../components/SalesFilter';
+import { InvoiceActions, InvoiceView } from '../components/InvoiceView';
 
 const PAGE_SIZE = 10;
 
@@ -33,17 +34,6 @@ function formatCurrency(value: number): string {
     currency: 'IDR',
     maximumFractionDigits: 0,
   }).format(value);
-}
-
-function getItemDiscountTotal(trx: TransactionRecord): number {
-  return trx.items.reduce(
-    (sum, item) => sum + Math.max(0, item.discountAmount),
-    0
-  );
-}
-
-function getOrderDiscountTotal(trx: TransactionRecord): number {
-  return Math.max(0, trx.discountTotal - getItemDiscountTotal(trx));
 }
 
 function formatPurchasedItemsSummary(trx: TransactionRecord): string {
@@ -553,7 +543,7 @@ export function ReceiptsPage() {
         </div>
       )}
 
-      {/* Receipt Detail Modal */}
+      {/* Receipt Detail Modal (Invoice) */}
       {selectedTrx && (
         <div
           onClick={() => setSelectedTrx(null)}
@@ -561,9 +551,9 @@ export function ReceiptsPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-slate-50 shadow-xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
                   {selectedTrx.receiptNo}
@@ -584,100 +574,35 @@ export function ReceiptsPage() {
               </button>
             </div>
 
-            <div className="mt-3 space-y-2 text-xs">
-              {selectedTrx.items.map((item) => (
-                <div key={item.lineId} className="flex justify-between gap-2">
-                  <div className="text-slate-700">
-                    <p>
-                      {item.productName}{' '}
-                      {item.variantName ? `(${item.variantName})` : ''} x{item.qty}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {item.qty} x {formatCurrency(item.unitPrice)}
-                    </p>
-                    {item.discountAmount > 0 && (
-                      <p className="text-[11px] text-rose-600">
-                        Item discount: -{formatCurrency(item.discountAmount)}
-                      </p>
-                    )}
-                  </div>
-                  <span className="font-semibold text-slate-900">
-                    {formatCurrency(item.unitPrice * item.qty)}
-                  </span>
-                </div>
-              ))}
+            <div className="flex-1 overflow-y-auto p-4">
+              <InvoiceView
+                trx={selectedTrx}
+                salesName={salesNameOf(selectedTrx)}
+              />
+            </div>
 
-              <div className="space-y-1 border-t border-slate-200 pt-2">
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal</span>
-                  <span>
-                    {formatCurrency(
-                      selectedTrx.subtotal + getItemDiscountTotal(selectedTrx)
-                    )}
-                  </span>
-                </div>
-                {getItemDiscountTotal(selectedTrx) > 0 && (
-                  <div className="flex justify-between text-rose-600">
-                    <span>Product discount</span>
-                    <span>
-                      -{formatCurrency(getItemDiscountTotal(selectedTrx))}
-                    </span>
-                  </div>
-                )}
-                {getOrderDiscountTotal(selectedTrx) > 0 && (
-                  <div className="flex justify-between text-rose-600">
-                    <span>Discount</span>
-                    <span>
-                      -{formatCurrency(getOrderDiscountTotal(selectedTrx))}
-                    </span>
-                  </div>
-                )}
-                {selectedTrx.taxAmount > 0 && (
-                  <div className="flex justify-between text-slate-600">
-                    <span>Tax</span>
-                    <span>{formatCurrency(selectedTrx.taxAmount)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-sm font-bold text-slate-900">
-                  <span>Total</span>
-                  <span>{formatCurrency(selectedTrx.total)}</span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-500">
-                <span className="uppercase">
-                  {selectedTrx.payments.map((p) => p.method).join(', ')}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 font-semibold ${
-                    selectedTrx.status === 'refunded'
-                      ? 'bg-rose-100 text-rose-700'
-                      : 'bg-emerald-100 text-emerald-800'
-                  }`}
-                >
-                  {selectedTrx.status === 'refunded' ? 'Refunded' : 'Completed'}
-                </span>
-              </div>
-
+            <div className="space-y-2 border-t border-slate-200 px-5 py-3">
+              <InvoiceActions
+                trx={selectedTrx}
+                salesName={salesNameOf(selectedTrx)}
+              />
               {selectedTrx.status !== 'refunded' && (
-                <div className="pt-3">
-                  <button
-                    type="button"
-                    disabled={refundingId === selectedTrx.id}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleFullRefund(selectedTrx);
-                    }}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>
-                      {refundingId === selectedTrx.id
-                        ? 'Processing Refund...'
-                        : 'Refund'}
-                    </span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={refundingId === selectedTrx.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleFullRefund(selectedTrx);
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>
+                    {refundingId === selectedTrx.id
+                      ? 'Processing Refund...'
+                      : 'Refund'}
+                  </span>
+                </button>
               )}
             </div>
           </div>

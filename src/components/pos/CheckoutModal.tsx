@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { PaymentEntry, PaymentMethod } from '../../db/schema';
 import { calculateCartTotals, usePosStore } from '../../stores/posStore';
+import { InvoiceActions, InvoiceView } from '../InvoiceView';
 
 type CheckoutMethod = Extract<PaymentMethod, 'cash' | 'qris'>;
 
@@ -139,109 +140,32 @@ export function CheckoutModal({
     const trx = lastCompletedTransaction;
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-          <div className="flex flex-col items-center text-center">
-            <CheckCircle2 className="h-12 w-12 text-emerald-600" />
-            <h3 className="mt-2 text-lg font-bold text-slate-900">
-              Payment Completed
-            </h3>
-            <p className="text-xs text-slate-500">
-              Receipt No: <span className="font-semibold">{trx.receiptNo}</span>
-            </p>
-          </div>
-
-          <div className="mt-4 max-h-60 space-y-2 overflow-y-auto rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-xs">
-            <div className="border-b border-slate-200 pb-2 text-center">
-              <p className="font-bold text-slate-800">POS RECEIPT</p>
-              <p className="text-[11px] text-slate-500">
-                {new Date(trx.createdAt).toLocaleString('en-US')}
+        <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-slate-50 shadow-xl">
+          <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-3">
+            <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" />
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Payment Completed
+              </h3>
+              <p className="text-xs text-slate-500">
+                Receipt No: <span className="font-semibold">{trx.receiptNo}</span>
               </p>
             </div>
-
-            {trx.items.map((item) => {
-              const lineTotal = Math.max(
-                0,
-                item.unitPrice * item.qty - item.discountAmount
-              );
-              return (
-                <div key={item.lineId} className="flex justify-between gap-2">
-                  <div className="text-slate-700">
-                    <p className="font-medium">
-                      {item.productName}{' '}
-                      {item.variantName ? `(${item.variantName})` : ''}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {item.qty} x {formatCurrency(item.unitPrice)}
-                    </p>
-                  </div>
-                  <span className="font-semibold text-slate-900">
-                    {formatCurrency(lineTotal)}
-                  </span>
-                </div>
-              );
-            })}
-
-            <div className="space-y-1 border-t border-slate-200 pt-2">
-              <div className="flex justify-between text-slate-600">
-                <span>Subtotal</span>
-                <span>{formatCurrency(trx.subtotal)}</span>
-              </div>
-              {trx.discountTotal > 0 && (
-                <div className="flex justify-between text-rose-600">
-                  <span>Discount</span>
-                  <span>-{formatCurrency(trx.discountTotal)}</span>
-                </div>
-              )}
-              {trx.taxAmount > 0 && (
-                <div className="flex justify-between text-slate-600">
-                  <span>Tax</span>
-                  <span>{formatCurrency(trx.taxAmount)}</span>
-                </div>
-              )}
-              <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
-                <span>Total Paid</span>
-                <span>{formatCurrency(trx.total)}</span>
-              </div>
-            </div>
-
-            <div className="space-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-600">
-              {trx.payments.map((p, idx) => (
-                <div key={idx} className="flex justify-between">
-                  <span className="uppercase">{p.method}</span>
-                  <span>{formatCurrency(p.amount)}</span>
-                </div>
-              ))}
-              {trx.payments.some((p) => (p.changeAmount ?? 0) > 0) && (
-                <div className="flex justify-between font-semibold text-emerald-700">
-                  <span>Change</span>
-                  <span>
-                    {formatCurrency(
-                      trx.payments.reduce(
-                        (sum, p) => sum + (p.changeAmount ?? 0),
-                        0
-                      )
-                    )}
-                  </span>
-                </div>
-              )}
-            </div>
           </div>
 
-          <div className="mt-5 flex gap-2">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Print Receipt
-            </button>
+          <div className="flex-1 overflow-y-auto p-4">
+            <InvoiceView trx={trx} />
+          </div>
+
+          <div className="space-y-2 border-t border-slate-200 px-5 py-3">
+            <InvoiceActions trx={trx} />
             <button
               type="button"
               onClick={() => {
                 clearLastTransaction();
                 onClose();
               }}
-              className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
+              className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               New Order
             </button>
