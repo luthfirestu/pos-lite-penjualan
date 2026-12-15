@@ -23,6 +23,9 @@ import { filterBySalesScope, isSuperuser } from '../auth/session';
 import {
   ALL_SALES,
   SalesFilterSelect,
+  ChannelFilterSelect,
+  filterByChannel,
+  type ChannelFilter,
   salesIdOf,
   useSalesNameOf,
   useSalesOptions,
@@ -87,6 +90,7 @@ export function ReceiptsPage() {
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [selectedSalesId, setSelectedSalesId] = useState<string>(ALL_SALES);
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
   const [registeringId, setRegisteringId] = useState<string | null>(null);
   const session = useAuthStore((state) => state.session);
@@ -103,13 +107,13 @@ export function ReceiptsPage() {
   const salesNameOf = useSalesNameOf();
   const salesOptions = useSalesOptions(canSeeAllSales ? scopedTransactions : []);
 
-  const transactions = useMemo(
-    () =>
+  const transactions = useMemo(() => {
+    const bySales =
       canSeeAllSales && selectedSalesId !== ALL_SALES
         ? scopedTransactions.filter((t) => salesIdOf(t) === selectedSalesId)
-        : scopedTransactions,
-    [canSeeAllSales, scopedTransactions, selectedSalesId]
-  );
+        : scopedTransactions;
+    return canSeeAllSales ? filterByChannel(bySales, channelFilter) : bySales;
+  }, [canSeeAllSales, scopedTransactions, selectedSalesId, channelFilter]);
 
   const availableMonths = useMemo(() => {
     const unique = new Set<string>();
@@ -366,6 +370,9 @@ export function ReceiptsPage() {
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           {canSeeAllSales && (
+            <ChannelFilterSelect value={channelFilter} onChange={setChannelFilter} />
+          )}
+          {canSeeAllSales && (
             <SalesFilterSelect
               value={selectedSalesId}
               onChange={setSelectedSalesId}
@@ -515,6 +522,11 @@ export function ReceiptsPage() {
                           >
                             <td className="px-4 py-3 font-semibold text-slate-900">
                               {trx.receiptNo}
+                              {trx.channel === 'bazaar' && (
+                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                                  Bazaar
+                                </span>
+                              )}
                             </td>
                             <td className="px-4 py-3 text-slate-600">
                               {new Date(trx.createdAt).toLocaleString('en-GB')}

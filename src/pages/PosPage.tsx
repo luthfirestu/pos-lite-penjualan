@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   FolderOpen,
@@ -8,8 +8,15 @@ import {
   ShoppingCart,
   Percent,
   Layers,
+  Store,
 } from 'lucide-react';
-import { db, type Category, type OpenTicket } from '../db/schema';
+import {
+  channelOf,
+  db,
+  type Category,
+  type OpenTicket,
+  type SalesChannel,
+} from '../db/schema';
 import { usePosStore } from '../stores/posStore';
 import { useAuthStore } from '../stores/authStore';
 import { ProductGrid } from '../components/pos/ProductGrid';
@@ -24,12 +31,28 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
-export function PosPage() {
+interface PosPageProps {
+  /**
+   * sales: harga diisi sales tiap item.
+   * bazaar: harga patokan dari master Items tanpa input harga (diskon & bonus tetap ada).
+   */
+  mode?: SalesChannel;
+}
+
+export function PosPage({ mode = 'sales' }: PosPageProps) {
   const {
     items: cartItems,
     loadOpenTicket,
     deleteOpenTicket,
   } = usePosStore();
+  const activeChannel = usePosStore((state) => state.channel);
+  const setChannel = usePosStore((state) => state.setChannel);
+
+  // Keranjang tiap mode terpisah: pindah tab Sales <-> Bazaar tidak mencampur isi.
+  useEffect(() => {
+    setChannel(mode);
+  }, [mode, setChannel]);
+  const isBazaar = mode === 'bazaar';
 
   const currentUserId = useAuthStore((state) => state.session?.userId);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -64,9 +87,10 @@ export function PosPage() {
       return list.filter(
         (ticket) =>
           !ticket.isDeleted &&
+          channelOf(ticket) === mode &&
           (ticket.salesId ?? 'admin') === (currentUserId ?? 'admin')
       );
-    }, [currentUserId]) ?? [];
+    }, [currentUserId, mode]) ?? [];
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, Category>();
@@ -96,8 +120,21 @@ export function PosPage() {
     setIsCartOpen(true);
   };
 
+  // Tunggu sampai store pindah ke mode halaman ini sebelum menampilkan keranjang.
+  if (activeChannel !== mode) return null;
+
   return (
     <div className="relative flex h-full flex-col gap-3">
+      {isBazaar && (
+        <div className="flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <Store className="h-4 w-4 shrink-0" />
+          <span>
+            <b>Bazaar mode</b> — fixed prices from Items. Sales here are recorded
+            as bazaar transactions, separate from daily sales.
+          </span>
+        </div>
+      )}
+
       {/* Category Filter Bar */}
       <div className="flex w-full items-center gap-2 rounded-2xl border border-slate-200 bg-white px-2.5 py-2 shadow-2xs">
         <Layers className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
@@ -118,7 +155,7 @@ export function PosPage() {
 
       {/* Full-Width Product Grid */}
       <div className="min-h-0 flex-1">
-        <ProductGrid selectedCategoryId={selectedCategoryId} />
+        <ProductGrid selectedCategoryId={selectedCategoryId} mode={mode} />
       </div>
 
       {/* Floating Cart Button with Small Item Count Badge */}
@@ -126,7 +163,11 @@ export function PosPage() {
         type="button"
         onClick={() => setIsCartOpen(true)}
         aria-label="Open cart"
-        className="fixed right-5 bottom-20 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-xl transition hover:bg-emerald-700 active:scale-95"
+        className={`fixed right-5 bottom-20 z-30 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl transition active:scale-95 ${
+          isBazaar
+            ? 'bg-amber-600 hover:bg-amber-700'
+            : 'bg-emerald-600 hover:bg-emerald-700'
+        }`}
       >
         <ShoppingCart className="h-6 w-6" />
         <span className="absolute -top-1 -right-1 flex h-5.5 min-w-5.5 items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[11px] font-extrabold text-white shadow-xs">
@@ -146,7 +187,7 @@ export function PosPage() {
           <div className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
               <span className="text-xs font-bold tracking-wide text-slate-500 uppercase">
-                Order Cart
+                {isBazaar ? 'Bazaar Cart' : 'Order Cart'}
               </span>
               <button
                 type="button"
@@ -160,6 +201,7 @@ export function PosPage() {
 
             <div className="min-h-0 flex-1 p-3">
               <CartPanel
+                mode={mode}
                 discounts={discounts}
                 onOpenCheckout={() => {
                   setIsCartOpen(false);

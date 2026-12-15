@@ -98,7 +98,7 @@ export async function login(
 }
 
 function isUserRole(value: unknown): value is UserRole {
-  return value === 'superuser' || value === 'sales';
+  return value === 'superuser' || value === 'sales' || value === 'bazaar';
 }
 
 function parseStoredSession(raw: unknown): AuthSession | null {
@@ -214,6 +214,23 @@ export function logout(): void {
 
 export function isSuperuser(session: AuthSession | null | undefined): boolean {
   return session?.role === 'superuser';
+}
+
+export function isBazaarAccount(
+  session: AuthSession | null | undefined
+): boolean {
+  return session?.role === 'bazaar';
+}
+
+export function roleLabel(role: UserRole): string {
+  switch (role) {
+    case 'superuser':
+      return 'Superuser';
+    case 'bazaar':
+      return 'Bazaar';
+    default:
+      return 'Sales';
+  }
 }
 
 /**

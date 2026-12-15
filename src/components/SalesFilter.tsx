@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { UserRound } from 'lucide-react';
-import { db, type TransactionRecord } from '../db/schema';
+import { Store, UserRound } from 'lucide-react';
+import { channelOf, db, type SalesChannel, type TransactionRecord } from '../db/schema';
 import { BUILTIN_ADMIN_SESSION } from '../auth/session';
 
 export const ALL_SALES = 'all';
@@ -79,6 +79,41 @@ export function SalesFilterSelect({
             {option.name}
           </option>
         ))}
+      </select>
+    </label>
+  );
+}
+
+export type ChannelFilter = 'all' | SalesChannel;
+
+export function filterByChannel<T extends { channel?: SalesChannel }>(
+  records: T[],
+  filter: ChannelFilter
+): T[] {
+  if (filter === 'all') return records;
+  return records.filter((record) => channelOf(record) === filter);
+}
+
+/** Pilih transaksi harian sales, bazaar, atau semuanya. */
+export function ChannelFilterSelect({
+  value,
+  onChange,
+}: {
+  value: ChannelFilter;
+  onChange: (value: ChannelFilter) => void;
+}) {
+  return (
+    <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+      <Store className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as ChannelFilter)}
+        aria-label="Filter by transaction type"
+        className="bg-transparent font-medium text-slate-800 focus:outline-none"
+      >
+        <option value="all">Daily + Bazaar</option>
+        <option value="sales">Daily Sales</option>
+        <option value="bazaar">Bazaar</option>
       </select>
     </label>
   );

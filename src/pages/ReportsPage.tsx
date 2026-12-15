@@ -12,6 +12,9 @@ import { filterBySalesScope, isSuperuser } from '../auth/session';
 import {
   ALL_SALES,
   SalesFilterSelect,
+  ChannelFilterSelect,
+  filterByChannel,
+  type ChannelFilter,
   salesIdOf,
   useSalesNameOf,
   useSalesOptions,
@@ -26,6 +29,7 @@ export interface ReportsPageProps {
   embedded?: {
     range: DateRange;
     salesId: string;
+    channel?: ChannelFilter;
     periodLabel: string;
   };
 }
@@ -71,6 +75,8 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
   const [exporting, setExporting] = useState(false);
   const [ownSalesId, setSelectedSalesId] = useState<string>(ALL_SALES);
   const selectedSalesId = embedded?.salesId ?? ownSalesId;
+  const [ownChannel, setOwnChannel] = useState<ChannelFilter>('all');
+  const channelFilter = embedded?.channel ?? ownChannel;
   const rangeFrom = embedded?.range.from.getTime();
   const rangeTo = embedded?.range.to.getTime();
   const session = useAuthStore((state) => state.session);
@@ -94,12 +100,20 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
       canSeeAllSales && selectedSalesId !== ALL_SALES
         ? scopedTransactions.filter((t) => salesIdOf(t) === selectedSalesId)
         : scopedTransactions;
+    if (canSeeAllSales) result = filterByChannel(result, channelFilter);
     if (rangeFrom !== undefined && rangeTo !== undefined) {
       const range = { from: new Date(rangeFrom), to: new Date(rangeTo) };
       result = result.filter((t) => inRange(t.createdAt, range));
     }
     return result;
-  }, [canSeeAllSales, scopedTransactions, selectedSalesId, rangeFrom, rangeTo]);
+  }, [
+    canSeeAllSales,
+    scopedTransactions,
+    selectedSalesId,
+    channelFilter,
+    rangeFrom,
+    rangeTo,
+  ]);
 
   const products = useLiveQuery(() => db.products.toArray(), []) ?? EMPTY_PRODUCTS;
 
@@ -383,6 +397,9 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          {canSeeAllSales && !embedded && (
+            <ChannelFilterSelect value={ownChannel} onChange={setOwnChannel} />
+          )}
           {canSeeAllSales && !embedded && (
             <SalesFilterSelect
               value={selectedSalesId}

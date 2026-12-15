@@ -13,7 +13,19 @@ export type CashMovementType = 'pay_in' | 'pay_out';
 
 export type SoldBy = 'each' | 'weight';
 
-export type UserRole = 'superuser' | 'sales';
+/**
+ * - superuser: kelola semua data, bisa jualan harian & bazaar.
+ * - sales: jualan harian, harga diisi per transaksi.
+ * - bazaar: akun kasir bazaar (mis. "general"), harga patokan dari master Items.
+ */
+export type UserRole = 'superuser' | 'sales' | 'bazaar';
+
+/**
+ * Jenis transaksi. Disimpan di tiap transaksi supaya laporan tidak bergantung
+ * pada role akun (role bisa berubah, transaksi lama tetap di kelompoknya).
+ * Kosong = transaksi lama = 'sales'.
+ */
+export type SalesChannel = 'sales' | 'bazaar';
 
 export interface UserAccount {
   id: string;
@@ -161,6 +173,8 @@ export interface OpenTicket {
   customerId?: string;
   salesId?: string;
   salesName?: string;
+  /** Mode kasir tempat tiket dibuat. Kosong = 'sales'. */
+  channel?: SalesChannel;
   /** Nama pelanggan yang diketik kasir (opsional, tanpa harus terdaftar). */
   customerName?: string;
   items: CartItem[];
@@ -192,6 +206,8 @@ export interface TransactionRecord {
   /** Id akun sales yang membuat transaksi. Kosong = transaksi lama (sebelum ada role). */
   salesId?: string;
   salesName?: string;
+  /** Transaksi harian sales atau bazaar. Kosong = transaksi lama = 'sales'. */
+  channel?: SalesChannel;
   /** Nama pelanggan yang diketik kasir (opsional, tanpa harus terdaftar). */
   customerName?: string;
   items: CartItem[];
@@ -284,3 +300,7 @@ export class PosDatabase extends Dexie {
 }
 
 export const db = new PosDatabase();
+
+export function channelOf(record: { channel?: SalesChannel }): SalesChannel {
+  return record.channel ?? 'sales';
+}

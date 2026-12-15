@@ -16,15 +16,19 @@ import {
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  channelOf,
   db,
   type DiscountPreset,
   type Product,
+  type SalesChannel,
   type SoldBy,
 } from '../../db/schema';
 import { calculateCartTotals, usePosStore } from '../../stores/posStore';
 import { useAuthStore } from '../../stores/authStore';
 
 interface CartPanelProps {
+  /** Mode kasir: dipakai untuk memisahkan tiket open sales & bazaar. */
+  mode?: SalesChannel;
   discounts?: DiscountPreset[];
   onOpenCheckout: () => void;
   onOpenTicketsModal: () => void;
@@ -81,6 +85,7 @@ function computeItemDiscountAmount(
 }
 
 export function CartPanel({
+  mode = 'sales',
   discounts: discountsProp,
   onOpenCheckout,
   onOpenTicketsModal,
@@ -137,9 +142,10 @@ export function CartPanel({
       return tickets.filter(
         (ticket) =>
           !ticket.isDeleted &&
+          channelOf(ticket) === mode &&
           (ticket.salesId ?? 'admin') === (currentUserId ?? 'admin')
       ).length;
-    }, [currentUserId]) ?? 0;
+    }, [currentUserId, mode]) ?? 0;
 
   const productSoldByMap = useMemo(() => {
     const map = new Map<string, SoldBy>();

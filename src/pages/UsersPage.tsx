@@ -5,6 +5,7 @@ import {
   Pencil,
   Plus,
   ShieldCheck,
+  Store,
   Trash2,
   UserRound,
   Users,
@@ -13,11 +14,18 @@ import {
 import { db, type UserAccount, type UserRole } from '../db/schema';
 import {
   BUILTIN_ADMIN_SESSION,
+  roleLabel,
   generateSalt,
   hashPassword,
   normalizeUsername,
 } from '../auth/session';
 import { useAuthStore } from '../stores/authStore';
+
+const ROLE_ORDER: Record<UserRole, number> = {
+  superuser: 0,
+  sales: 1,
+  bazaar: 2,
+};
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,20}$/;
 const MIN_PASSWORD_LENGTH = 4;
@@ -83,9 +91,7 @@ export function UsersPage() {
       [...users].sort((a, b) =>
         a.role === b.role
           ? a.username.localeCompare(b.username)
-          : a.role === 'superuser'
-            ? -1
-            : 1
+          : ROLE_ORDER[a.role] - ROLE_ORDER[b.role]
       ),
     [users]
   );
@@ -289,11 +295,15 @@ export function UsersPage() {
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
                       user.role === 'superuser'
                         ? 'bg-violet-100 text-violet-700'
-                        : 'bg-emerald-100 text-emerald-700'
+                        : user.role === 'bazaar'
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-emerald-100 text-emerald-700'
                     }`}
                   >
                     {user.role === 'superuser' ? (
                       <ShieldCheck className="h-4 w-4" />
+                    ) : user.role === 'bazaar' ? (
+                      <Store className="h-4 w-4" />
                     ) : (
                       <UserRound className="h-4 w-4" />
                     )}
@@ -314,7 +324,7 @@ export function UsersPage() {
                     </p>
                     <p className="text-xs text-slate-500">
                       @{user.username} •{' '}
-                      {user.role === 'superuser' ? 'Superuser' : 'Sales'}
+                      {roleLabel(user.role)}
                       {!user.isActive && (
                         <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
                           Inactive
@@ -449,6 +459,9 @@ export function UsersPage() {
                     className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   >
                     <option value="sales">Sales — sees only their own sales</option>
+                    <option value="bazaar">
+                      Bazaar — bazaar cashier, fixed prices from Items (can manage Items)
+                    </option>
                     <option value="superuser">Superuser — sees all sales</option>
                   </select>
                 </label>

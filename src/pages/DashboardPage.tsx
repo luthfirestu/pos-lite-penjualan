@@ -33,6 +33,9 @@ import { useAuthStore } from '../stores/authStore';
 import {
   ALL_SALES,
   SalesFilterSelect,
+  ChannelFilterSelect,
+  filterByChannel,
+  type ChannelFilter,
   salesIdOf,
   useSalesNameOf,
   useSalesOptions,
@@ -164,6 +167,7 @@ export function DashboardPage({
   const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
   const [pickedYear, setPickedYear] = useState(() => new Date().getFullYear());
   const [salesId, setSalesId] = useState<string>(ALL_SALES);
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
   const [view, setView] = useState<'overview' | 'report'>('overview');
   const [now, setNow] = useState(() => new Date());
 
@@ -222,10 +226,11 @@ export function DashboardPage({
   );
 
   const data = useMemo(() => {
+    const byChannel = filterByChannel(allTransactions, channelFilter);
     const bySales =
       salesId === ALL_SALES
-        ? allTransactions
-        : allTransactions.filter((t) => salesIdOf(t) === salesId);
+        ? byChannel
+        : byChannel.filter((t) => salesIdOf(t) === salesId);
 
     const currentTrx = bySales.filter((t) => inRange(t.createdAt, period.current));
     const previousTrx = bySales.filter((t) => inRange(t.createdAt, period.previous));
@@ -234,7 +239,7 @@ export function DashboardPage({
 
     const productNameById = new Map(products.map((p) => [p.id, p.name]));
     const productRanking = rankProducts(currentTrx, productNameById);
-    const allCurrentTrx = allTransactions.filter((t) => inRange(t.createdAt, period.current));
+    const allCurrentTrx = byChannel.filter((t) => inRange(t.createdAt, period.current));
     const salesRanking = rankSales(allCurrentTrx, salesIdOf, salesNameOf);
 
     const today = startOfDay(now);
@@ -260,7 +265,7 @@ export function DashboardPage({
 
     const activeSalesIds = new Set(salesRanking.map((r) => r.id));
     const idleSales =
-      period.key === 'today' || salesId !== ALL_SALES
+      period.key === 'today' || salesId !== ALL_SALES || channelFilter === 'bazaar'
         ? []
         : users.filter(
             (u) =>
@@ -313,6 +318,7 @@ export function DashboardPage({
     syncCounts.pending,
     period,
     salesId,
+    channelFilter,
     salesNameOf,
     now,
   ]);
@@ -415,6 +421,7 @@ export function DashboardPage({
               ))}
             </select>
           )}
+          <ChannelFilterSelect value={channelFilter} onChange={setChannelFilter} />
           <SalesFilterSelect value={salesId} onChange={setSalesId} options={salesOptions} />
         </div>
       </div>
@@ -451,6 +458,7 @@ export function DashboardPage({
           embedded={{
             range: period.current,
             salesId,
+            channel: channelFilter,
             periodLabel: `${period.label} (${formatRange(period.current.from, period.current.to)})`,
           }}
         />

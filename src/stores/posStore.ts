@@ -7,6 +7,7 @@ import {
   type PaymentEntry,
   type Product,
   type ProductVariant,
+  type SalesChannel,
   type TransactionRecord,
 } from '../db/schema';
 import { receiptCodeFor } from '../auth/session';
@@ -20,7 +21,29 @@ interface CheckoutInput {
   customerId?: string;
 }
 
+interface CartSnapshot {
+  items: CartItem[];
+  orderDiscountAmount: number;
+  orderNote: string;
+  customerName: string;
+  activeTicketId: string | null;
+  activeTicketLabel: string;
+}
+
+const EMPTY_CART: CartSnapshot = {
+  items: [],
+  orderDiscountAmount: 0,
+  orderNote: '',
+  customerName: '',
+  activeTicketId: null,
+  activeTicketLabel: '',
+};
+
 interface PosState {
+  /** Mode kasir yang sedang aktif: menentukan channel transaksi saat checkout. */
+  channel: SalesChannel;
+  /** Keranjang mode lain yang sedang disimpan sementara (superuser bisa pindah mode). */
+  parkedCarts: Partial<Record<SalesChannel, CartSnapshot>>;
   items: CartItem[];
   orderDiscountAmount: number;
   orderNote: string;
@@ -46,6 +69,10 @@ interface PosState {
   setCustomerName: (name: string) => void;
   setActiveTicketLabel: (label: string) => void;
   clearCart: () => void;
+  /** Pindah mode kasir. Keranjang tiap mode disimpan terpisah, tidak tercampur. */
+  setChannel: (channel: SalesChannel) => void;
+  /** Kosongkan semua keranjang (dipakai saat login / logout). */
+  resetPos: () => void;
 
   saveAsOpenTicket: (label?: string) => Promise<OpenTicket | null>;
   loadOpenTicket: (ticket: OpenTicket) => void;
@@ -63,22 +90,29 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${randomPart}`;
 }
 
-function formatShortDatePrefix(date = new Date(), salesCode?: string): string {
+function formatShortDatePrefix(
+  date = new Date(),
+  salesCode?: string,
+  channel: SalesChannel = 'sales'
+): string {
   const y = date.getFullYear().toString().slice(-2);
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
-  return salesCode ? `TRX-${y}${m}${d}-${salesCode}-` : `TRX-${y}${m}${d}-`;
+  const head = channel === 'bazaar' ? 'BZR' : 'TRX';
+  return salesCode ? `${head}-${y}${m}${d}-${salesCode}-` : `${head}-${y}${m}${d}-`;
 }
 
 /**
  * Nomor struk harian. Jika salesCode diisi, nomor urut dihitung per sales
  * (mis. TRX-261215-BUDI-0001) supaya tidak bentrok antar perangkat sales.
+ * Transaksi bazaar memakai awalan BZR (mis. BZR-261215-GENERAL-0001).
  */
 export async function generateDailyReceiptNo(
   date = new Date(),
-  salesCode?: string
+  salesCode?: string,
+  channel: SalesChannel = 'sales'
 ): Promise<string> {
-  const prefix = formatShortDatePrefix(date, salesCode);
+  const prefix = formatShortDatePrefix(date, salesCode, channel);
   const existingTransactions = await db.transactions.toArray();
 
   let maxSeq = 0;
@@ -147,6 +181,8 @@ export function calculateCartTotals(
 }
 
 export const usePosStore = create<PosState>((set, get) => ({
+  channel: 'sales',
+  parkedCarts: {},
   items: [],
   orderDiscountAmount: 0,
   orderNote: '',
@@ -292,6 +328,29 @@ export const usePosStore = create<PosState>((set, get) => ({
     });
   },
 
+  setChannel: (channel) => {
+    const state = get();
+    if (state.channel === channel) return;
+    const current: CartSnapshot = {
+      items: state.items,
+      orderDiscountAmount: state.orderDiscountAmount,
+      orderNote: state.orderNote,
+      customerName: state.customerName,
+      activeTicketId: state.activeTicketId,
+      activeTicketLabel: state.activeTicketLabel,
+    };
+    const restored = state.parkedCarts[channel] ?? EMPTY_CART;
+    set({
+      channel,
+      parkedCarts: { ...state.parkedCarts, [state.channel]: current, [channel]: undefined },
+      ...restored,
+    });
+  },
+
+  resetPos: () => {
+    set({ ...EMPTY_CART, channel: 'sales', parkedCarts: {} });
+  },
+
   saveAsOpenTicket: async (customLabel) => {
     const {
       items,
@@ -300,6 +359,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       customerName,
       activeTicketId,
       activeTicketLabel,
+      channel,
     } = get();
     if (items.length === 0) return null;
 
@@ -316,6 +376,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       label,
       salesId: session?.userId,
       salesName: session?.displayName,
+      ...(channel === 'bazaar' ? { channel } : {}),
       customerName: customerName.trim() || undefined,
       items,
       discountAmount: orderDiscountAmount,
@@ -374,8 +435,14 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   checkout: async ({ payments, taxRate = 0, note, shiftId, customerId }) => {
-    const { items, orderDiscountAmount, orderNote, customerName, activeTicketId } =
-      get();
+    const {
+      items,
+      orderDiscountAmount,
+      orderNote,
+      customerName,
+      activeTicketId,
+      channel: activeChannel,
+    } = get();
     if (items.length === 0) {
       throw new Error('The cart is empty.');
     }
@@ -385,6 +452,9 @@ export const usePosStore = create<PosState>((set, get) => ({
     const now = checkoutDate.toISOString();
     const transactionId = generateId('trx');
     const session = getCurrentSession();
+    // Akun bazaar selalu mencatat transaksi bazaar, apa pun mode yang tersimpan.
+    const channel: SalesChannel =
+      session?.role === 'bazaar' ? 'bazaar' : activeChannel;
 
     const qtyByProduct = new Map<string, number>();
     for (const item of items) {
@@ -402,7 +472,8 @@ export const usePosStore = create<PosState>((set, get) => ({
       async () => {
         const receiptNo = await generateDailyReceiptNo(
           checkoutDate,
-          session ? receiptCodeFor(session) : undefined
+          session ? receiptCodeFor(session) : undefined,
+          channel
         );
 
         transactionRecord = {
@@ -412,6 +483,7 @@ export const usePosStore = create<PosState>((set, get) => ({
           customerId,
           salesId: session?.userId,
           salesName: session?.displayName,
+          channel,
           customerName: customerName.trim() || undefined,
           items,
           subtotal: totals.subtotal,

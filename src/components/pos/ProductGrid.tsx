@@ -15,12 +15,20 @@ import {
   type PosShape,
   type Product,
   type ProductVariant,
+  type SalesChannel,
   type SoldBy,
 } from '../../db/schema';
 import { usePosStore } from '../../stores/posStore';
 
 interface ProductGridProps {
   selectedCategoryId?: string;
+  /** bazaar: harga patokan dari master Items, tanpa modal input harga. */
+  mode?: SalesChannel;
+}
+
+/** Harga patokan bazaar = harga master Items (+ selisih varian). */
+function fixedPriceOf(product: Product, variant?: ProductVariant): number {
+  return product.price + (variant?.priceDelta ?? 0);
 }
 
 function getShapeBoxStyle(shape?: PosShape): {
@@ -78,7 +86,11 @@ function sanitizeQtyInput(raw: string, soldBy: SoldBy): string {
   return digitsOnly.replace(/^0+(?=\d)/, '') || '0';
 }
 
-export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
+export function ProductGrid({
+  selectedCategoryId = 'all',
+  mode = 'sales',
+}: ProductGridProps) {
+  const isBazaar = mode === 'bazaar';
   const addToCart = usePosStore((state) => state.addToCart);
   const updateQty = usePosStore((state) => state.updateQty);
   const removeItem = usePosStore((state) => state.removeItem);
@@ -171,7 +183,19 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
 
   // Harga ditentukan sales saat jualan: setiap item baru masuk keranjang
   // lewat input harga ini, bukan dari harga di master Items.
+  // Mode bazaar: harga langsung diambil dari master Items (harga patokan).
   const requestAddWithPrice = (product: Product, variant?: ProductVariant) => {
+    if (isBazaar) {
+      const fixedPrice = fixedPriceOf(product, variant);
+      if (fixedPrice <= 0) {
+        window.alert(
+          `${product.name} has no price yet. Set its price in Items before selling it at the bazaar.`
+        );
+        return;
+      }
+      addToCart(product, variant, undefined, undefined, fixedPrice);
+      return;
+    }
     const latestCart = usePosStore.getState().items;
     const lastLine = [...latestCart]
       .reverse()
@@ -478,9 +502,13 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
                 <div className="mt-2.5 space-y-2 border-t border-slate-200/70 pt-2">
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span className="text-xs font-bold text-emerald-700">
-                      {lastPriceByProduct.has(product.id)
-                        ? formatCurrency(lastPriceByProduct.get(product.id) ?? 0)
-                        : ''}
+                      {isBazaar
+                        ? product.price > 0
+                          ? formatCurrency(product.price)
+                          : <span className="font-medium text-rose-600">No price</span>
+                        : lastPriceByProduct.has(product.id)
+                          ? formatCurrency(lastPriceByProduct.get(product.id) ?? 0)
+                          : ''}
                     </span>
 
                     {outOfStock ? (
@@ -586,6 +614,11 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
                 className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm hover:border-emerald-500 hover:bg-emerald-50/50"
               >
                 <span className="font-medium text-slate-800">Standard</span>
+                {isBazaar && (
+                  <span className="text-xs font-semibold text-emerald-700">
+                    {formatCurrency(fixedPriceOf(variantModalProduct))}
+                  </span>
+                )}
               </button>
 
               {variantModalProduct.variants.map((variant) => {
@@ -601,6 +634,13 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
                     <span className="font-medium text-slate-800">
                       {variant.name}
                     </span>
+                    {isBazaar && (
+                      <span className="text-xs font-semibold text-emerald-700">
+                        {formatCurrency(
+                          fixedPriceOf(variantModalProduct, variant)
+                        )}
+                      </span>
+                    )}
                   </button>
                 );
               })}

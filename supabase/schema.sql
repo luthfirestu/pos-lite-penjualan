@@ -145,7 +145,7 @@ create table if not exists public.pos_users (
   id text primary key,
   username text not null,
   display_name text not null default '',
-  role text not null default 'sales' check (role in ('superuser', 'sales')),
+  role text not null default 'sales' check (role in ('superuser', 'sales', 'bazaar')),
   is_active boolean not null default true,
   is_deleted boolean not null default false,
   updated_at timestamptz not null default now(),
@@ -182,3 +182,15 @@ alter table public.open_tickets
   add column if not exists sales_id text;
 
 create index if not exists idx_transactions_sales on public.transactions(sales_id);
+
+-- =====================================================================
+-- Mode Bazaar
+-- Role baru "bazaar" (akun kasir bazaar). Jenis transaksi (harian / bazaar)
+-- disimpan di payload transaksi sebagai "channel"; tidak perlu kolom baru.
+-- Jalankan di SQL Editor Supabase (aman dijalankan ulang).
+-- =====================================================================
+
+alter table public.pos_users drop constraint if exists pos_users_role_check;
+alter table public.pos_users
+  add constraint pos_users_role_check
+  check (role in ('superuser', 'sales', 'bazaar'));

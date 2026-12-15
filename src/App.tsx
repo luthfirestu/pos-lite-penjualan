@@ -12,8 +12,9 @@ import {
   WifiOff,
   Users,
   LayoutDashboard,
+  Store,
 } from 'lucide-react';
-import { db } from './db/schema';
+import { db, type UserRole } from './db/schema';
 import { seedDatabase } from './db/seed';
 import { runSync, startAutoSync } from './sync/syncEngine';
 import { PosPage } from './pages/PosPage';
@@ -25,6 +26,7 @@ import { UsersPage } from './pages/UsersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import {
   isSuperuser,
+  roleLabel,
   login,
   logout,
   readSession,
@@ -39,6 +41,7 @@ import { StagingBanner } from './components/StagingBanner';
 type NavTab =
   | 'dashboard'
   | 'pos'
+  | 'bazaar'
   | 'transactions'
   | 'products'
   | 'reports'
@@ -46,22 +49,30 @@ type NavTab =
 
 /**
  * Superuser mendarat di Dashboard; laporan detail ada di dalam Dashboard
- * (tab "Laporan Detail"), jadi menu Reports hanya untuk sales.
+ * (tab "Laporan Detail"), jadi menu Reports hanya untuk sales & bazaar.
+ * Akun bazaar jualan di kasir Bazaar (harga patokan dari Items) dan boleh
+ * mengelola Items, tapi tidak bisa membuka kasir harian sales.
  */
 const NAV_ITEMS: {
   id: NavTab;
   label: string;
   icon: typeof ShoppingBag;
-  superuserOnly?: boolean;
-  salesOnly?: boolean;
+  roles: UserRole[];
 }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, superuserOnly: true },
-  { id: 'pos', label: 'Sales', icon: ShoppingBag },
-  { id: 'transactions', label: 'Receipts', icon: Receipt },
-  { id: 'products', label: 'Items', icon: Package },
-  { id: 'reports', label: 'Reports', icon: BarChart3, salesOnly: true },
-  { id: 'users', label: 'Users', icon: Users, superuserOnly: true },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['superuser'] },
+  { id: 'pos', label: 'Sales', icon: ShoppingBag, roles: ['superuser', 'sales'] },
+  { id: 'bazaar', label: 'Bazaar', icon: Store, roles: ['superuser', 'bazaar'] },
+  { id: 'transactions', label: 'Receipts', icon: Receipt, roles: ['superuser', 'sales', 'bazaar'] },
+  { id: 'products', label: 'Items', icon: Package, roles: ['superuser', 'sales', 'bazaar'] },
+  { id: 'reports', label: 'Reports', icon: BarChart3, roles: ['sales', 'bazaar'] },
+  { id: 'users', label: 'Users', icon: Users, roles: ['superuser'] },
 ];
+
+function homeTabFor(role: UserRole): NavTab {
+  if (role === 'superuser') return 'dashboard';
+  if (role === 'bazaar') return 'bazaar';
+  return 'pos';
+}
 
 export function App() {
   // Sesi disimpan di store global supaya posStore & halaman bisa tahu siapa
@@ -79,14 +90,14 @@ export function App() {
   ): Promise<boolean> => {
     const newSession = await login(username, password);
     if (!newSession) return false;
-    usePosStore.getState().clearCart();
+    usePosStore.getState().resetPos();
     setSession(newSession);
     return true;
   };
 
   const handleLogout = useCallback(() => {
     logout();
-    usePosStore.getState().clearCart();
+    usePosStore.getState().resetPos();
     setSession(null);
   }, [setSession]);
 
@@ -110,19 +121,15 @@ function PosApp({
   onLogout: () => void;
 }) {
   const [selectedTab, setActiveTab] = useState<NavTab>(() =>
-    isSuperuser(session) ? 'dashboard' : 'pos'
+    homeTabFor(session.role)
   );
   const setSession = useAuthStore((state) => state.setSession);
   const canManage = isSuperuser(session);
-  const navItems = NAV_ITEMS.filter((item) =>
-    canManage ? !item.salesOnly : !item.superuserOnly
-  );
+  const navItems = NAV_ITEMS.filter((item) => item.roles.includes(session.role));
   // Role bisa berubah lewat sync: tab yang tidak tersedia lagi jatuh ke tab utama.
   const activeTab: NavTab = navItems.some((item) => item.id === selectedTab)
     ? selectedTab
-    : canManage
-      ? 'dashboard'
-      : 'pos';
+    : homeTabFor(session.role);
 
   // Akun bisa dinonaktifkan / diubah role-nya oleh superuser (mungkin dari
   // perangkat lain lewat sync): cek ulang sesi setiap tabel users berubah.
@@ -292,10 +299,12 @@ function PosApp({
               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                 canManage
                   ? 'bg-violet-100 text-violet-700'
-                  : 'bg-emerald-100 text-emerald-700'
+                  : session.role === 'bazaar'
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-emerald-100 text-emerald-700'
               }`}
             >
-              {canManage ? 'Superuser' : 'Sales'}
+              {roleLabel(session.role)}
             </span>
           </div>
 
@@ -316,7 +325,8 @@ function PosApp({
         {activeTab === 'dashboard' && canManage && (
           <DashboardPage onNavigate={setActiveTab} />
         )}
-        {activeTab === 'pos' && <PosPage />}
+        {activeTab === 'pos' && <PosPage key="pos" mode="sales" />}
+        {activeTab === 'bazaar' && <PosPage key="bazaar" mode="bazaar" />}
         {activeTab === 'transactions' && <ReceiptsPage />}
         {activeTab === 'products' && <ItemsPage />}
         {activeTab === 'reports' && !canManage && <ReportsPage />}

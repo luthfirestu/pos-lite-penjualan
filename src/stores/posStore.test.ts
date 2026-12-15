@@ -20,6 +20,8 @@ const product: Product = {
 
 function resetStore() {
   usePosStore.setState({
+    channel: 'sales',
+    parkedCarts: {},
     items: [],
     orderDiscountAmount: 0,
     orderNote: '',
@@ -230,5 +232,88 @@ describe('POS cart and checkout logic', () => {
       orderDiscountAmount: 0,
       lastCompletedTransaction: transaction,
     });
+  });
+});
+
+describe('Bazaar mode', () => {
+  beforeEach(async () => {
+    await db.delete();
+    await db.open();
+    resetStore();
+    useAuthStore.setState({ session: null });
+  });
+
+  it('records bazaar checkouts as bazaar transactions with a BZR receipt number', async () => {
+    useAuthStore.setState({
+      session: {
+        userId: 'usr-general',
+        username: 'general',
+        displayName: 'General',
+        role: 'bazaar',
+      },
+    });
+    usePosStore.getState().setChannel('bazaar');
+    usePosStore.getState().addToCart(product, undefined, undefined, 2, product.price);
+    const trx = await usePosStore
+      .getState()
+      .checkout({ payments: [{ method: 'cash', amount: 200 }] });
+
+    expect(trx).toMatchObject({ channel: 'bazaar', total: 200 });
+    expect(trx.items[0]).toMatchObject({ unitPrice: 100, qty: 2 });
+    expect(trx.receiptNo).toMatch(/^BZR-\d{6}-GENERAL-0001$/);
+  });
+
+  it('always records bazaar accounts as bazaar, even if the cart mode is sales', async () => {
+    useAuthStore.setState({
+      session: {
+        userId: 'usr-general',
+        username: 'general',
+        displayName: 'General',
+        role: 'bazaar',
+      },
+    });
+    usePosStore.getState().addToCart(product, undefined, undefined, 1, 100);
+    const trx = await usePosStore
+      .getState()
+      .checkout({ payments: [{ method: 'cash', amount: 100 }] });
+    expect(trx.channel).toBe('bazaar');
+  });
+
+  it('keeps daily sales transactions marked as sales', async () => {
+    usePosStore.getState().addToCart(product, undefined, undefined, 1, 5000);
+    const trx = await usePosStore
+      .getState()
+      .checkout({ payments: [{ method: 'cash', amount: 5000 }] });
+    expect(trx.channel).toBe('sales');
+    expect(trx.receiptNo).toMatch(/^TRX-/);
+  });
+
+  it('keeps a separate cart per mode when switching between Sales and Bazaar', () => {
+    const store = usePosStore.getState;
+    store().addToCart(product, undefined, undefined, 1, 15000);
+    store().setCustomerName('Siti');
+
+    store().setChannel('bazaar');
+    expect(store().items).toHaveLength(0);
+    expect(store().customerName).toBe('');
+    store().addToCart(product, undefined, undefined, 3, 100);
+
+    store().setChannel('sales');
+    expect(store().items).toHaveLength(1);
+    expect(store().items[0]).toMatchObject({ unitPrice: 15000, qty: 1 });
+    expect(store().customerName).toBe('Siti');
+
+    store().setChannel('bazaar');
+    expect(store().items[0]).toMatchObject({ unitPrice: 100, qty: 3 });
+
+    store().resetPos();
+    expect(store()).toMatchObject({ channel: 'sales', items: [], parkedCarts: {} });
+  });
+
+  it('tags open tickets saved in bazaar mode', async () => {
+    usePosStore.getState().setChannel('bazaar');
+    usePosStore.getState().addToCart(product, undefined, undefined, 1, 100);
+    const ticket = await usePosStore.getState().saveAsOpenTicket('Meja 1');
+    expect(ticket?.channel).toBe('bazaar');
   });
 });
