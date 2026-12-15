@@ -11,8 +11,11 @@ const SESSION_STORAGE_KEY = 'pos-lite-session';
 
 /**
  * Akun superuser bawaan. Dipakai untuk login pertama kali (belum ada akun di
- * tabel users). Begitu ada akun di tabel users dengan username "admin", akun
- * bawaan ini tidak berlaku lagi dan password mengikuti akun tersebut.
+ * tabel users). Akun bawaan tidak berlaku lagi begitu:
+ * - ada akun di tabel users dengan username "admin" (password mengikuti akun itu), atau
+ * - akun bawaan ini sudah disimpan ke tabel users (id "admin"), mis. diubah
+ *   jadi akun sales "general". Semua penjualan lama (id "admin" / tanpa salesId)
+ *   tetap ikut akun tersebut.
  */
 export const BUILTIN_ADMIN_SESSION: AuthSession = {
   userId: 'admin',
@@ -83,7 +86,8 @@ export async function login(
 
   if (
     normalized === BUILTIN_ADMIN_SESSION.username &&
-    password === BUILTIN_ADMIN_PASSWORD
+    password === BUILTIN_ADMIN_PASSWORD &&
+    !(await db.users.get(BUILTIN_ADMIN_SESSION.userId))
   ) {
     const session = { ...BUILTIN_ADMIN_SESSION };
     saveSession(session);
@@ -172,6 +176,13 @@ export async function revalidateSession(
   session: AuthSession
 ): Promise<AuthSession | null> {
   if (session.userId === BUILTIN_ADMIN_SESSION.userId) {
+    const builtinRow = await db.users.get(BUILTIN_ADMIN_SESSION.userId);
+    if (builtinRow) {
+      if (builtinRow.isDeleted || !builtinRow.isActive) return null;
+      const next = toSession(builtinRow);
+      saveSession(next);
+      return next;
+    }
     const adminAccount = await findUserByUsername(BUILTIN_ADMIN_SESSION.username);
     if (!adminAccount) return session;
     if (!adminAccount.isActive) return null;
@@ -207,14 +218,17 @@ export function isSuperuser(session: AuthSession | null | undefined): boolean {
 
 /**
  * Sales hanya boleh melihat data miliknya sendiri. Superuser melihat semua.
- * Data lama tanpa salesId dianggap milik superuser (tidak terlihat oleh sales).
+ * Data lama tanpa salesId dianggap milik akun bawaan (id "admin").
  */
 export function filterBySalesScope<T extends { salesId?: string }>(
   records: T[],
   session: AuthSession | null | undefined
 ): T[] {
   if (!session || isSuperuser(session)) return records;
-  return records.filter((record) => record.salesId === session.userId);
+  return records.filter(
+    (record) =>
+      (record.salesId ?? BUILTIN_ADMIN_SESSION.userId) === session.userId
+  );
 }
 
 export function receiptCodeFor(session: AuthSession): string {

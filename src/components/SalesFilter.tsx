@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { UserRound } from 'lucide-react';
 import { db, type TransactionRecord } from '../db/schema';
@@ -15,6 +15,20 @@ export function salesNameOf(
   trx: Pick<TransactionRecord, 'salesId' | 'salesName'>
 ): string {
   return trx.salesName ?? (trx.salesId ? trx.salesId : BUILTIN_ADMIN_SESSION.displayName);
+}
+
+/** Nama sales memakai nama akun terbaru (mis. akun admin yang diganti jadi "General"). */
+export function useSalesNameOf(): (
+  trx: Pick<TransactionRecord, 'salesId' | 'salesName'>
+) => string {
+  const users = useLiveQuery(() => db.users.toArray(), []);
+  return useCallback(
+    (trx) => {
+      const user = users?.find((u) => u.id === salesIdOf(trx));
+      return user ? user.displayName || user.username : salesNameOf(trx);
+    },
+    [users]
+  );
 }
 
 export interface SalesOption {

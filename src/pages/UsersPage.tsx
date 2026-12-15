@@ -48,6 +48,8 @@ async function saveUser(user: UserAccount, action: 'upsert' | 'delete' = 'upsert
 interface FormState {
   mode: 'create' | 'edit' | 'password';
   user?: UserAccount;
+  /** Mengubah akun bawaan admin/123 (belum tersimpan di tabel users). */
+  isBuiltin?: boolean;
   username: string;
   displayName: string;
   role: UserRole;
@@ -92,6 +94,33 @@ export function UsersPage() {
     (u) => u.username === BUILTIN_ADMIN_SESSION.username
   );
 
+  // Akun bawaan admin/123 masih berlaku: belum ada akun "admin" di tabel users.
+  const builtinActive =
+    !hasAdminAccount &&
+    !users.some((u) => u.id === BUILTIN_ADMIN_SESSION.userId);
+
+  const listedUsers = useMemo<UserAccount[]>(
+    () =>
+      builtinActive
+        ? [
+            {
+              id: BUILTIN_ADMIN_SESSION.userId,
+              username: BUILTIN_ADMIN_SESSION.username,
+              displayName: BUILTIN_ADMIN_SESSION.displayName,
+              role: 'superuser',
+              passwordHash: '',
+              passwordSalt: '',
+              isActive: true,
+              createdAt: '',
+              updatedAt: '',
+              syncStatus: 'pending',
+            },
+            ...sortedUsers,
+          ]
+        : sortedUsers,
+    [builtinActive, sortedUsers]
+  );
+
   const openForm = (next: FormState) => {
     setError('');
     setForm(next);
@@ -106,21 +135,26 @@ export function UsersPage() {
     const displayName = form.displayName.trim() || username;
     const now = new Date().toISOString();
 
-    if (form.mode === 'create') {
+    const usernameChanged =
+      form.mode === 'create' || (form.mode === 'edit' && username !== form.user?.username);
+    if (usernameChanged) {
       if (!USERNAME_PATTERN.test(username)) {
         setError(
           'Username 3–20 karakter: huruf kecil, angka, titik, strip, atau underscore.'
         );
         return;
       }
-      const taken = users.some((u) => u.username === username);
+      const taken = users.some(
+        (u) => u.username === username && u.id !== form.user?.id
+      );
       if (taken) {
         setError('Username sudah dipakai.');
         return;
       }
     }
 
-    if (form.mode !== 'edit' && form.password.length < MIN_PASSWORD_LENGTH) {
+    const needsPassword = form.mode !== 'edit' || Boolean(form.isBuiltin);
+    if (needsPassword && form.password.length < MIN_PASSWORD_LENGTH) {
       setError(`Password minimal ${MIN_PASSWORD_LENGTH} karakter.`);
       return;
     }
@@ -148,9 +182,26 @@ export function UsersPage() {
           updatedAt: now,
           syncStatus: 'pending',
         });
+      } else if (form.user && form.mode === 'edit' && form.isBuiltin) {
+        // Simpan akun bawaan ke tabel users dengan id "admin", supaya semua
+        // penjualan lamanya tetap ikut akun ini (mis. diubah jadi "general").
+        const salt = generateSalt();
+        await saveUser({
+          ...form.user,
+          username,
+          displayName,
+          role: form.role,
+          isActive: form.isActive,
+          passwordSalt: salt,
+          passwordHash: await hashPassword(form.password, salt),
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'pending',
+        });
       } else if (form.user && form.mode === 'edit') {
         await saveUser({
           ...form.user,
+          username,
           displayName,
           role: form.role,
           isActive: form.isActive,
@@ -211,20 +262,24 @@ export function UsersPage() {
 
       {!hasAdminAccount && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          Akun bawaan <b>admin / 123</b> masih aktif. Untuk mengganti passwordnya,
-          buat akun superuser dengan username <b>admin</b> — akun bawaan otomatis
-          tidak berlaku lagi.
+          Akun bawaan <b>admin / 123</b> masih aktif. Ubah akun ini (mis. jadi
+          akun sales <b>general</b>; penjualan lamanya ikut pindah) atau buat akun
+          superuser dengan username <b>admin</b> — akun bawaan otomatis tidak
+          berlaku lagi.
         </div>
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-        {sortedUsers.length === 0 ? (
+        {listedUsers.length === 0 ? (
           <p className="px-4 py-10 text-center text-xs text-slate-400">
             Belum ada akun. Tambahkan akun untuk tiap sales.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {sortedUsers.map((user) => (
+            {listedUsers.map((user) => {
+              const isBuiltin =
+                builtinActive && user.id === BUILTIN_ADMIN_SESSION.userId;
+              return (
               <li
                 key={user.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
@@ -246,6 +301,11 @@ export function UsersPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-slate-900">
                       {user.displayName}
+                      {isBuiltin && (
+                        <span className="ml-1.5 text-[11px] font-normal text-slate-400">
+                          (bawaan)
+                        </span>
+                      )}
                       {user.id === currentUserId && (
                         <span className="ml-1.5 text-[11px] font-normal text-slate-400">
                           (Anda)
@@ -271,6 +331,7 @@ export function UsersPage() {
                       openForm({
                         mode: 'edit',
                         user,
+                        isBuiltin,
                         username: user.username,
                         displayName: user.displayName,
                         role: user.role,
@@ -284,6 +345,8 @@ export function UsersPage() {
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
+                  {!isBuiltin && (
+                  <>
                   <button
                     type="button"
                     onClick={() =>
@@ -312,9 +375,12 @@ export function UsersPage() {
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
+                  </>
+                  )}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </div>
@@ -343,7 +409,7 @@ export function UsersPage() {
               </button>
             </div>
 
-            {form.mode === 'create' && (
+            {form.mode !== 'password' && (
               <label className="block text-xs font-medium text-slate-700">
                 Username
                 <input
@@ -401,7 +467,14 @@ export function UsersPage() {
               </>
             )}
 
-            {form.mode !== 'edit' && (
+            {form.isBuiltin && (
+              <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                Akun bawaan akan disimpan sebagai akun biasa. Semua penjualan lama
+                admin ikut akun ini. Password <b>123</b> tidak berlaku lagi.
+              </p>
+            )}
+
+            {(form.mode !== 'edit' || form.isBuiltin) && (
               <label className="block text-xs font-medium text-slate-700">
                 {form.mode === 'password' ? 'Password baru' : 'Password'}
                 <input

@@ -8,7 +8,7 @@ import {
   ALL_SALES,
   SalesFilterSelect,
   salesIdOf,
-  salesNameOf,
+  useSalesNameOf,
   useSalesOptions,
 } from '../components/SalesFilter';
 
@@ -63,6 +63,7 @@ export function ReportsPage() {
         session
       );
     }, [session]) ?? EMPTY_TRANSACTIONS;
+  const salesNameOf = useSalesNameOf();
   const salesOptions = useSalesOptions(
     canSeeAllSales ? scopedTransactions : EMPTY_TRANSACTIONS
   );
@@ -200,7 +201,7 @@ export function ReportsPage() {
         (a, b) => b.netSales - a.netSales
       ),
     };
-  }, [products, transactions]);
+  }, [products, transactions, salesNameOf]);
 
   const maxProductRevenue = useMemo(() => {
     if (summary.productRows.length === 0) return 0;

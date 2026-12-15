@@ -21,7 +21,7 @@ import {
   ALL_SALES,
   SalesFilterSelect,
   salesIdOf,
-  salesNameOf,
+  useSalesNameOf,
   useSalesOptions,
 } from '../components/SalesFilter';
 
@@ -95,6 +95,7 @@ export function ReceiptsPage() {
         session
       );
     }, [session]) ?? [];
+  const salesNameOf = useSalesNameOf();
   const salesOptions = useSalesOptions(canSeeAllSales ? scopedTransactions : []);
 
   const transactions = useMemo(

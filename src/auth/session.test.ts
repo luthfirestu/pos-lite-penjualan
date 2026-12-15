@@ -80,6 +80,37 @@ describe('authentication session', () => {
     });
   });
 
+  it('turns the built-in admin into the sales account general, keeping its old sales', async () => {
+    const builtinSession = await login('admin', '123');
+    expect(builtinSession).toEqual(BUILTIN_ADMIN_SESSION);
+
+    await makeUser({
+      id: BUILTIN_ADMIN_SESSION.userId,
+      username: 'general',
+      displayName: 'General',
+      role: 'sales',
+      password: 'event123',
+    });
+
+    expect(await login('admin', '123')).toBeNull();
+    expect(await revalidateSession(BUILTIN_ADMIN_SESSION)).toMatchObject({
+      userId: 'admin',
+      username: 'general',
+      role: 'sales',
+    });
+
+    const general = await login('general', 'event123');
+    expect(general).toEqual({
+      userId: 'admin',
+      username: 'general',
+      displayName: 'General',
+      role: 'sales',
+    });
+
+    const records = [{ salesId: 'admin' }, {}, { salesId: 'usr-budi' }];
+    expect(filterBySalesScope(records, general)).toEqual([{ salesId: 'admin' }, {}]);
+  });
+
   it('migrates legacy admin sessions and clears malformed sessions', () => {
     window.localStorage.setItem(
       'pos-lite-session',
