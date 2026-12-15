@@ -5,11 +5,13 @@ import {
   type ModifierOption,
   type OpenTicket,
   type PaymentEntry,
+  type PriceUnit,
   type Product,
   type ProductVariant,
   type SalesChannel,
   type TransactionRecord,
 } from '../db/schema';
+import { lineGrossOf } from '../services/lineAmount';
 import { receiptCodeFor } from '../auth/session';
 import { getCurrentSession } from './authStore';
 
@@ -19,6 +21,12 @@ interface CheckoutInput {
   note?: string;
   shiftId?: string;
   customerId?: string;
+}
+
+/** Satuan harga baris. priceUnit 'kg' wajib disertai weightKg (berat total). */
+export interface LinePricing {
+  priceUnit: PriceUnit;
+  weightKg?: number;
 }
 
 interface CartSnapshot {
@@ -57,10 +65,13 @@ interface PosState {
     variant?: ProductVariant,
     modifier?: ModifierOption,
     customQty?: number,
-    unitPrice?: number
+    unitPrice?: number,
+    pricing?: LinePricing
   ) => void;
   updateQty: (lineId: string, delta: number) => void;
   setItemQty: (lineId: string, qty: number) => void;
+  /** Ubah berat total (kg) baris yang harganya per kg. */
+  setItemWeight: (lineId: string, weightKg: number) => void;
   setItemDiscount: (lineId: string, discountAmount: number) => void;
   setItemNote: (lineId: string, note: string) => void;
   removeItem: (lineId: string) => void;
@@ -136,13 +147,29 @@ function roundToThreeDecimals(value: number): number {
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
 }
 
+/**
+ * Ganti jumlah butir baris. Untuk baris per kg, berat ikut diskalakan
+ * memakai rata-rata berat per butir (bisa dikoreksi lewat setItemWeight).
+ */
+function withScaledWeight(item: CartItem, nextQty: number): CartItem {
+  if (item.priceUnit !== 'kg' || item.qty <= 0 || nextQty <= 0) {
+    return { ...item, qty: nextQty };
+  }
+  const perPiece = (item.weightKg ?? 0) / item.qty;
+  return {
+    ...item,
+    qty: nextQty,
+    weightKg: roundToThreeDecimals(perPiece * nextQty),
+  };
+}
+
 export function calculateCartTotals(
   items: CartItem[],
   orderDiscountAmount: number,
   taxRate = 0
 ) {
   const grossItemsTotal = items.reduce(
-    (sum, item) => sum + item.unitPrice * item.qty,
+    (sum, item) => sum + lineGrossOf(item),
     0
   );
   const itemDiscountsTotal = items.reduce(
@@ -191,21 +218,28 @@ export const usePosStore = create<PosState>((set, get) => ({
   activeTicketLabel: '',
   lastCompletedTransaction: null,
 
-  addToCart: (product, variant, modifier, customQty, customUnitPrice) => {
+  addToCart: (product, variant, modifier, customQty, customUnitPrice, pricing) => {
     const unitPrice =
       customUnitPrice !== undefined && Number.isFinite(customUnitPrice)
         ? Math.max(0, customUnitPrice)
         : product.price + (variant?.priceDelta ?? 0) + (modifier?.price ?? 0);
-    // Harga ikut jadi bagian lineId: item sama dengan harga berbeda = baris terpisah.
+    const isPerKg = pricing?.priceUnit === 'kg';
+    const weightToAdd = isPerKg
+      ? roundToThreeDecimals(Math.max(0, pricing?.weightKg ?? 0))
+      : 0;
+    // Harga & satuannya ikut jadi bagian lineId: item sama dengan harga /
+    // satuan berbeda = baris terpisah. Harga per kg yang sama digabung,
+    // jumlah butir & beratnya diakumulasi.
     const lineId = [
       product.id,
       variant?.id ?? 'base',
       modifier?.id ?? 'nomod',
       `p${unitPrice}`,
+      ...(isPerKg ? ['kg'] : []),
     ].join('__');
-    const isWeight = (product.soldBy ?? 'each') === 'weight';
+    const isWeight = !isPerKg && (product.soldBy ?? 'each') === 'weight';
     const rawQty = customQty !== undefined && customQty > 0 ? customQty : 1;
-    const qtyToAdd = isWeight ? roundToThreeDecimals(rawQty) : Math.round(rawQty);
+    const qtyToAdd = isWeight ? roundToThreeDecimals(rawQty) : Math.max(1, Math.round(rawQty));
 
     set((state) => {
       const existing = state.items.find((i) => i.lineId === lineId);
@@ -216,7 +250,15 @@ export const usePosStore = create<PosState>((set, get) => ({
             : Math.round(existing.qty + qtyToAdd);
         return {
           items: state.items.map((i) =>
-            i.lineId === lineId ? { ...i, qty: nextQty } : i
+            i.lineId === lineId
+              ? {
+                  ...i,
+                  qty: nextQty,
+                  ...(isPerKg
+                    ? { weightKg: roundToThreeDecimals((i.weightKg ?? 0) + weightToAdd) }
+                    : {}),
+                }
+              : i
           ),
         };
       }
@@ -232,7 +274,9 @@ export const usePosStore = create<PosState>((set, get) => ({
         unitPrice,
         unitCost: product.cost,
         qty: qtyToAdd,
-        soldBy: product.soldBy ?? 'each',
+        // Baris per kg: qty = jumlah butir (bulat), berat di weightKg.
+        soldBy: isPerKg ? 'each' : product.soldBy ?? 'each',
+        ...(isPerKg ? { priceUnit: 'kg' as const, weightKg: weightToAdd } : {}),
         discountAmount: 0,
       };
 
@@ -249,7 +293,7 @@ export const usePosStore = create<PosState>((set, get) => ({
             item.soldBy === 'weight'
               ? roundToThreeDecimals(item.qty + delta)
               : Math.round(item.qty + delta);
-          return { ...item, qty: nextQty };
+          return withScaledWeight(item, nextQty);
         })
         .filter((item) => item.qty > 0);
       return { items: nextItems };
@@ -268,17 +312,27 @@ export const usePosStore = create<PosState>((set, get) => ({
       }
       return {
         items: state.items.map((i) =>
-          i.lineId === lineId ? { ...i, qty: safeQty } : i
+          i.lineId === lineId ? withScaledWeight(i, safeQty) : i
         ),
       };
     });
+  },
+
+  setItemWeight: (lineId, weightKg) => {
+    set((state) => ({
+      items: state.items.map((i) =>
+        i.lineId === lineId && i.priceUnit === 'kg'
+          ? { ...i, weightKg: roundToThreeDecimals(Math.max(0, weightKg)) }
+          : i
+      ),
+    }));
   },
 
   setItemDiscount: (lineId, discountAmount) => {
     set((state) => ({
       items: state.items.map((i) => {
         if (i.lineId !== lineId) return i;
-        const maxDiscount = i.unitPrice * i.qty;
+        const maxDiscount = lineGrossOf(i);
         return {
           ...i,
           discountAmount: Math.min(Math.max(0, discountAmount), maxDiscount),
@@ -491,7 +545,7 @@ export const usePosStore = create<PosState>((set, get) => ({
           taxAmount: totals.taxAmount,
           total: totals.total,
           totalCost: totals.totalCost,
-          // payments kosong = "Pay Later": invoice dibuat berstatus Not Paid.
+          // payments kosong = "Quotation": dokumen dibuat berstatus Not Paid.
           payments: payments.map((p) => ({
             ...p,
             paidAt: p.paidAt ?? now,

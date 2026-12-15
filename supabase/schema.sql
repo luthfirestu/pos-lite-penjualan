@@ -194,3 +194,34 @@ alter table public.pos_users drop constraint if exists pos_users_role_check;
 alter table public.pos_users
   add constraint pos_users_role_check
   check (role in ('superuser', 'sales', 'bazaar'));
+
+-- =====================================================================
+-- Foto bukti bayar (Register Payment)
+-- Disimpan di Supabase Storage, bucket privat "payment-proofs".
+-- Aplikasi mengompres foto (JPEG, maks 1600 px, ~≤300 KB) sebelum upload.
+-- Path file dicatat di payments[].proofPath pada payload transaksi.
+-- Jalankan di SQL Editor Supabase (aman dijalankan ulang).
+-- =====================================================================
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'payment-proofs',
+  'payment-proofs',
+  false,
+  2097152, -- 2 MB per file (hasil kompres jauh di bawah ini)
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists pos_app_payment_proofs_anon_insert on storage.objects;
+create policy pos_app_payment_proofs_anon_insert
+  on storage.objects for insert to anon
+  with check (bucket_id = 'payment-proofs');
+
+drop policy if exists pos_app_payment_proofs_anon_select on storage.objects;
+create policy pos_app_payment_proofs_anon_select
+  on storage.objects for select to anon
+  using (bucket_id = 'payment-proofs');

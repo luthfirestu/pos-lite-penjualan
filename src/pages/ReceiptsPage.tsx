@@ -18,6 +18,7 @@ import {
   type Product,
   type TransactionRecord,
 } from '../db/schema';
+import { lineGrossOf } from '../services/lineAmount';
 import { useAuthStore } from '../stores/authStore';
 import { filterBySalesScope, isSuperuser } from '../auth/session';
 import {
@@ -216,7 +217,7 @@ export function ReceiptsPage() {
         trx.items.map((item) => {
           const lineTotal = Math.max(
             0,
-            item.unitPrice * item.qty - item.discountAmount
+            lineGrossOf(item) - item.discountAmount
           );
           return {
             'Receipt No.': trx.receiptNo,
@@ -227,6 +228,8 @@ export function ReceiptsPage() {
             'Item Name': item.productName,
             Variant: item.variantName ?? '-',
             Qty: item.qty,
+            'Weight (kg)': item.priceUnit === 'kg' ? item.weightKg ?? 0 : '',
+            'Price Unit': item.priceUnit === 'kg' ? 'per kg' : 'per pcs',
             'Unit Price': item.unitPrice,
             Discount: item.discountAmount,
             'Line Total': lineTotal,

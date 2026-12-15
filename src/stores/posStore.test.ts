@@ -52,6 +52,31 @@ describe('POS cart and checkout logic', () => {
     expect(items[1]).toMatchObject({ unitPrice: 12000, qty: 1 });
   });
 
+  it('prices per kg: total follows weight and same-price lines accumulate pcs & kg', async () => {
+    await db.products.add(product);
+    const add = usePosStore.getState().addToCart;
+    // 2 butir melon, total 3,4 kg @ 25.000/kg
+    add(product, undefined, undefined, 2, 25000, { priceUnit: 'kg', weightKg: 3.4 });
+    add(product, undefined, undefined, 1, 25000, { priceUnit: 'kg', weightKg: 1.6 });
+    add(product, undefined, undefined, undefined, 15000); // per pcs, baris terpisah
+
+    let items = usePosStore.getState().items;
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ priceUnit: 'kg', qty: 3, weightKg: 5, unitPrice: 25000 });
+    expect(calculateCartTotals(items, 0).grossItemsTotal).toBe(25000 * 5 + 15000);
+
+    // Kurangi 1 butir: berat ikut turun sesuai rata-rata per butir.
+    usePosStore.getState().updateQty(items[0].lineId, -1);
+    usePosStore.getState().setItemWeight(items[0].lineId, 3.25);
+    items = usePosStore.getState().items;
+    expect(items[0]).toMatchObject({ qty: 2, weightKg: 3.25 });
+
+    const trx = await usePosStore.getState().checkout({ payments: [] });
+    expect(trx.total).toBe(Math.round(25000 * 3.25) + 15000);
+    // Stok berkurang per butir.
+    expect((await db.products.get('coffee'))?.stock).toBe(5 - 3);
+  });
+
   it('stamps the logged-in sales on transactions and numbers receipts per sales', async () => {
     useAuthStore.setState({
       session: {

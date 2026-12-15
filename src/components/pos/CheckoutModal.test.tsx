@@ -101,13 +101,13 @@ describe('checkout payment flows', () => {
     ]);
   });
 
-  it('creates an unpaid invoice with Pay Later', async () => {
+  it('creates an unpaid quotation', async () => {
     const user = userEvent.setup();
     render(<CheckoutModal isOpen onClose={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Pay Later' }));
-    await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
+    await user.click(screen.getByRole('button', { name: 'Quotation' }));
+    await user.click(screen.getByRole('button', { name: 'Create Quotation' }));
 
-    await screen.findByText('Invoice Created (Not Paid)');
+    await screen.findByText('Quotation Created');
     const transaction = await waitFor(() => db.transactions.toCollection().first());
     expect(transaction?.payments).toEqual([]);
     expect(screen.getByText('QRIS Payment')).toBeInTheDocument();

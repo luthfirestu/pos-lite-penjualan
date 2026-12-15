@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Banknote, CheckCircle2, QrCode } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Banknote, Camera, CheckCircle2, QrCode, X } from 'lucide-react';
 import type { TransactionRecord } from '../db/schema';
 import { formatCurrency } from '../services/invoice';
 import { getAmountDue, registerPayment } from '../services/payment';
+import { compressProofImage, saveProofLocally } from '../services/paymentProof';
 
 type RegisterMethod = 'cash' | 'qris';
 
@@ -29,6 +30,37 @@ export function RegisterPaymentForm({
   const [referenceNo, setReferenceNo] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [proofBlob, setProofBlob] = useState<Blob | null>(null);
+  const [proofPreview, setProofPreview] = useState<string | null>(null);
+  const [compressing, setCompressing] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (proofPreview) URL.revokeObjectURL(proofPreview);
+    };
+  }, [proofPreview]);
+
+  const handleProofSelected = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setCompressing(true);
+    try {
+      const compressed = await compressProofImage(file);
+      setProofBlob(compressed);
+      setProofPreview(URL.createObjectURL(compressed));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to read the image.');
+    } finally {
+      setCompressing(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const clearProof = () => {
+    setProofBlob(null);
+    setProofPreview(null);
+  };
 
   const numericAmount = Number(amount) || 0;
 
@@ -45,11 +77,15 @@ export function RegisterPaymentForm({
     }
     setSubmitting(true);
     try {
+      const proofPath = proofBlob
+        ? await saveProofLocally(trx.id, proofBlob)
+        : undefined;
       const updated = await registerPayment(trx.id, {
         method,
         amount: numericAmount,
         referenceNo,
         confirmedBy,
+        proofPath,
       });
       onRegistered(updated);
     } catch (err) {
@@ -123,6 +159,51 @@ export function RegisterPaymentForm({
         />
       </label>
 
+      <div>
+        <span className="font-medium text-slate-600">
+          Payment Proof (optional)
+        </span>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          aria-label="Payment proof photo"
+          className="hidden"
+          onChange={(e) => void handleProofSelected(e.target.files?.[0])}
+        />
+        {proofPreview ? (
+          <div className="mt-1 flex items-center gap-2 rounded-lg border border-slate-200 p-2">
+            <img
+              src={proofPreview}
+              alt="Payment proof preview"
+              className="h-16 w-16 shrink-0 rounded-md border border-slate-200 object-cover"
+            />
+            <div className="min-w-0 flex-1 text-[11px] text-slate-500">
+              <p className="font-semibold text-slate-700">Photo attached</p>
+              <p>{Math.round((proofBlob?.size ?? 0) / 1024)} KB (compressed)</p>
+            </div>
+            <button
+              type="button"
+              onClick={clearProof}
+              aria-label="Remove payment proof"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={compressing}
+            onClick={() => fileInputRef.current?.click()}
+            className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 py-2.5 font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span>{compressing ? 'Compressing...' : 'Upload / Take Photo'}</span>
+          </button>
+        )}
+      </div>
+
       {error && (
         <p className="rounded-lg bg-rose-50 px-3 py-2 font-medium text-rose-600">
           {error}
@@ -139,7 +220,7 @@ export function RegisterPaymentForm({
         </button>
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || compressing}
           onClick={() => void handleSubmit()}
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
         >

@@ -75,7 +75,7 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Sales Invoice', companyX, y + 7);
+  doc.text(`Sales ${invoice.kindLabel}`, companyX, y + 7);
 
   // Status pembayaran di kanan atas (PAID / NOT PAID / ...)
   const statusLabel = invoice.statusLabel.toUpperCase();
@@ -115,12 +115,12 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(...COLOR_ACCENT);
-  doc.text(`Invoice ${invoice.number}`, marginX, y);
+  doc.text(`${invoice.kindLabel} ${invoice.number}`, marginX, y);
 
   // ===== Info ringkas =====
   y += 9;
   const infoColumns: { label: string; value: string }[] = [
-    { label: 'Invoice Date', value: formatInvoiceDate(invoice.date) },
+    { label: `${invoice.kindLabel} Date`, value: formatInvoiceDate(invoice.date) },
     { label: 'Salesperson', value: invoice.salesName },
     {
       label: 'Payment Method',
@@ -158,8 +158,8 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
       const description = [line.description, ...extra].join('\n');
       return [
         description,
-        String(line.qty),
-        money(line.unitPrice),
+        line.qtyLabel,
+        `${money(line.unitPrice)}${line.priceUnit === 'kg' ? '/kg' : ''}`,
         money(line.amount),
       ];
     }),

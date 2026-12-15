@@ -1,4 +1,5 @@
 import type { TransactionRecord } from '../../db/schema';
+import { lineGrossOf, lineQtyLabel } from '../lineAmount';
 
 export interface ReceiptStoreInfo {
   storeName: string;
@@ -50,8 +51,10 @@ export function buildReceiptText(
 
     lines.push(
       padLine(
-        `  ${item.qty} x ${formatRupiahPlain(item.unitPrice)}`,
-        formatRupiahPlain(item.unitPrice * item.qty),
+        `  ${lineQtyLabel(item, ' ')} x ${formatRupiahPlain(item.unitPrice)}${
+          item.priceUnit === 'kg' ? '/kg' : ''
+        }`,
+        formatRupiahPlain(lineGrossOf(item)),
         width
       )
     );

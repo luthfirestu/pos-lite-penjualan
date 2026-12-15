@@ -1,4 +1,5 @@
-import type { PaymentMethod, TransactionRecord } from '../db/schema';
+import type { PaymentMethod, PriceUnit, TransactionRecord } from '../db/schema';
+import { lineGrossOf, lineQtyLabel } from './lineAmount';
 import {
   getAmountDue,
   getAmountPaid,
@@ -22,8 +23,11 @@ export interface InvoiceLine {
   description: string;
   details: string[];
   qty: number;
+  /** Teks qty untuk ditampilkan, mis. "2" atau "2 pcs • 3,4 kg". */
+  qtyLabel: string;
+  priceUnit: PriceUnit;
   unitPrice: number;
-  /** Harga kotor baris: qty x harga satuan (sebelum diskon item). */
+  /** Harga kotor baris: qty (atau berat untuk harga per kg) x harga satuan, sebelum diskon item. */
   amount: number;
   discountAmount: number;
   isBonus: boolean;
@@ -37,9 +41,16 @@ export interface InvoicePayment {
   referenceNo?: string;
   paidAt?: string;
   confirmedBy?: string;
+  proofPath?: string;
 }
 
+export type DocumentKind = 'invoice' | 'quotation';
+
 export interface InvoiceData {
+  /** Quotation = belum ada pembayaran sama sekali; jadi invoice setelah dibayar. */
+  kind: DocumentKind;
+  /** "Invoice" / "Quotation" untuk judul dokumen. */
+  kindLabel: string;
   number: string;
   date: Date;
   salesName: string;
@@ -109,8 +120,10 @@ export function buildInvoiceData(
         : item.productName,
       details,
       qty: item.qty,
+      qtyLabel: lineQtyLabel(item),
+      priceUnit: item.priceUnit ?? 'pcs',
       unitPrice: item.unitPrice,
-      amount: item.unitPrice * item.qty,
+      amount: lineGrossOf(item),
       discountAmount: Math.max(0, item.discountAmount),
       isBonus: Boolean(item.isBonus),
     };
@@ -127,8 +140,11 @@ export function buildInvoiceData(
     0
   );
   const status = getPaymentState(trx);
+  const kind: DocumentKind = status === 'unpaid' ? 'quotation' : 'invoice';
 
   return {
+    kind,
+    kindLabel: kind === 'quotation' ? 'Quotation' : 'Invoice',
     number: trx.receiptNo,
     date: new Date(trx.createdAt),
     salesName: salesName ?? trx.salesName ?? '-',
@@ -166,5 +182,5 @@ export function formatPaidDate(iso: string | undefined, fallback: Date): string 
 
 export function invoiceFileName(invoice: InvoiceData): string {
   const safeNumber = invoice.number.replace(/[^a-zA-Z0-9_-]+/g, '-');
-  return `Invoice-${safeNumber}.pdf`;
+  return `${invoice.kindLabel}-${safeNumber}.pdf`;
 }

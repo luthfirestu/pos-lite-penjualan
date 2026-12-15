@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Plus,
   Trash2,
-  Clock,
   FileText,
 } from 'lucide-react';
 import type { PaymentEntry, PaymentMethod } from '../../db/schema';
@@ -101,7 +100,7 @@ export function CheckoutModal({
     [totals.total]
   );
 
-  const [mode, setMode] = useState<'single' | 'split' | 'later'>('single');
+  const [mode, setMode] = useState<'single' | 'split' | 'quotation'>('single');
   const [selectedMethod, setSelectedMethod] = useState<CheckoutMethod>('cash');
   const [cashTendered, setCashTendered] = useState<string>('');
   const [referenceNo, setReferenceNo] = useState<string>('');
@@ -154,14 +153,14 @@ export function CheckoutModal({
             )}
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                {isUnpaid ? 'Invoice Created (Not Paid)' : 'Payment Completed'}
+                {isUnpaid ? 'Quotation Created' : 'Payment Completed'}
               </h3>
               <p className="text-xs text-slate-500">
                 Receipt No: <span className="font-semibold">{trx.receiptNo}</span>
               </p>
               {isUnpaid && (
                 <p className="text-[11px] text-amber-700">
-                  Confirm the payment later from the Receipts page (Register Payment).
+                  Once the customer pays, confirm it from the Receipts page (Register Payment).
                 </p>
               )}
             </div>
@@ -224,7 +223,7 @@ export function CheckoutModal({
 
     let finalPayments: PaymentEntry[] = [];
 
-    if (mode === 'later') {
+    if (mode === 'quotation') {
       finalPayments = [];
     } else if (mode === 'single') {
       if (selectedMethod === 'cash') {
@@ -353,25 +352,26 @@ export function CheckoutModal({
           </button>
           <button
             type="button"
-            onClick={() => setMode('later')}
+            onClick={() => setMode('quotation')}
             className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 transition ${
-              mode === 'later'
+              mode === 'quotation'
                 ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            <Clock className="h-3.5 w-3.5" />
-            <span>Pay Later</span>
+            <FileText className="h-3.5 w-3.5" />
+            <span>Quotation</span>
           </button>
         </div>
 
-        {mode === 'later' ? (
+        {mode === 'quotation' ? (
           <div className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-            <p className="font-semibold">Create invoice as Not Paid</p>
+            <p className="font-semibold">Create a quotation (Not Paid)</p>
             <p className="text-amber-800">
-              The invoice (with the QRIS code) can be downloaded and sent to the
+              The quotation (with the QRIS code) can be downloaded and sent to the
               customer. Once the customer pays, confirm it from the Receipts page
-              using <span className="font-semibold">Register Payment</span>.
+              using <span className="font-semibold">Register Payment</span> — it
+              then becomes an invoice.
             </p>
             <div className="flex justify-between border-t border-amber-200 pt-2 font-semibold">
               <span>Amount Due</span>
@@ -535,8 +535,8 @@ export function CheckoutModal({
           >
             {isSubmitting
               ? 'Processing...'
-              : mode === 'later'
-                ? 'Create Invoice'
+              : mode === 'quotation'
+                ? 'Create Quotation'
                 : 'Confirm Payment'}
           </button>
         </div>

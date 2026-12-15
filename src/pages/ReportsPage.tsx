@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, Download, Users } from 'lucide-react';
 import { db, type Product, type TransactionRecord } from '../db/schema';
+import { lineGrossOf } from '../services/lineAmount';
 import { useAuthStore } from '../stores/authStore';
 import {
   getAmountDue,
@@ -213,7 +214,7 @@ export function ReportsPage({ embedded }: ReportsPageProps = {}) {
 
         const lineRevenue = Math.max(
           0,
-          item.unitPrice * item.qty - item.discountAmount
+          lineGrossOf(item) - item.discountAmount
         );
         const existing = byProduct.get(item.productId);
         if (existing) {

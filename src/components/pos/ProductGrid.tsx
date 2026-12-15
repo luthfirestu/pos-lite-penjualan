@@ -13,12 +13,14 @@ import {
 import {
   db,
   type PosShape,
+  type PriceUnit,
   type Product,
   type ProductVariant,
   type SalesChannel,
   type SoldBy,
 } from '../../db/schema';
 import { usePosStore } from '../../stores/posStore';
+import { formatKg } from '../../services/lineAmount';
 
 interface ProductGridProps {
   selectedCategoryId?: string;
@@ -106,6 +108,9 @@ export function ProductGrid({
     variant?: ProductVariant;
   } | null>(null);
   const [priceDraft, setPriceDraft] = useState('');
+  const [priceUnit, setPriceUnit] = useState<PriceUnit>('pcs');
+  const [pcsDraft, setPcsDraft] = useState('1');
+  const [weightDraft, setWeightDraft] = useState('');
   const [priceError, setPriceError] = useState('');
   const editingIdsRef = useRef<Set<string>>(new Set());
 
@@ -144,9 +149,28 @@ export function ProductGrid({
   }, [cartItems]);
 
   const lastPriceByProduct = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, { price: number; unit: PriceUnit }>();
     for (const item of cartItems) {
-      if (!item.isBonus) map.set(item.productId, item.unitPrice);
+      if (!item.isBonus) {
+        map.set(item.productId, {
+          price: item.unitPrice,
+          unit: item.priceUnit ?? 'pcs',
+        });
+      }
+    }
+    return map;
+  }, [cartItems]);
+
+  /** Akumulasi berat (kg) baris harga-per-kg per produk di keranjang. */
+  const cartKgByProduct = useMemo(() => {
+    const map = new Map<string, { pcs: number; kg: number }>();
+    for (const item of cartItems) {
+      if (item.priceUnit !== 'kg') continue;
+      const prev = map.get(item.productId) ?? { pcs: 0, kg: 0 };
+      map.set(item.productId, {
+        pcs: prev.pcs + item.qty,
+        kg: roundToThreeDecimals(prev.kg + (item.weightKg ?? 0)),
+      });
     }
     return map;
   }, [cartItems]);
@@ -206,6 +230,13 @@ export function ProductGrid({
           (i.variantId ?? '') === (variant?.id ?? '')
       );
     setPriceDraft(lastLine ? String(lastLine.unitPrice) : '');
+    setPriceUnit(
+      (product.soldBy ?? 'each') === 'each' && lastLine?.priceUnit === 'kg'
+        ? 'kg'
+        : 'pcs'
+    );
+    setPcsDraft('1');
+    setWeightDraft('');
     setPriceError('');
     setPriceRequest({ product, variant });
   };
@@ -213,6 +244,8 @@ export function ProductGrid({
   const closePriceModal = () => {
     setPriceRequest(null);
     setPriceDraft('');
+    setPcsDraft('1');
+    setWeightDraft('');
     setPriceError('');
   };
 
@@ -221,6 +254,28 @@ export function ProductGrid({
     const price = Number(priceDraft);
     if (!priceDraft || Number.isNaN(price) || price <= 0) {
       setPriceError('Price is required and must be greater than 0.');
+      return;
+    }
+    if (priceUnit === 'kg') {
+      const pcs = Number(pcsDraft);
+      const weight = Number(weightDraft);
+      if (!pcsDraft || Number.isNaN(pcs) || pcs < 1) {
+        setPriceError('Quantity (pcs) must be at least 1.');
+        return;
+      }
+      if (!weightDraft || Number.isNaN(weight) || weight <= 0) {
+        setPriceError('Total weight (kg) is required and must be greater than 0.');
+        return;
+      }
+      addToCart(
+        priceRequest.product,
+        priceRequest.variant,
+        undefined,
+        pcs,
+        price,
+        { priceUnit: 'kg', weightKg: weight }
+      );
+      closePriceModal();
       return;
     }
     addToCart(
@@ -328,9 +383,10 @@ export function ProductGrid({
     const existingLine = [...latestCart]
       .reverse()
       .find((i) => i.productId === product.id && !i.isBonus);
-    if (existingLine) {
+    if (existingLine && existingLine.priceUnit !== 'kg') {
       updateQty(existingLine.lineId, step);
     } else {
+      // Harga per kg: butir baru perlu ditimbang, jadi buka input harga lagi.
       requestAddWithPrice(product);
     }
   };
@@ -507,8 +563,15 @@ export function ProductGrid({
                           ? formatCurrency(product.price)
                           : <span className="font-medium text-rose-600">No price</span>
                         : lastPriceByProduct.has(product.id)
-                          ? formatCurrency(lastPriceByProduct.get(product.id) ?? 0)
+                          ? `${formatCurrency(lastPriceByProduct.get(product.id)?.price ?? 0)}${
+                              lastPriceByProduct.get(product.id)?.unit === 'kg' ? '/kg' : ''
+                            }`
                           : ''}
+                      {cartKgByProduct.has(product.id) && (
+                        <span className="block text-[10px] font-medium text-slate-500">
+                          {formatKg(cartKgByProduct.get(product.id)?.kg ?? 0)}
+                        </span>
+                      )}
                     </span>
 
                     {outOfStock ? (
@@ -682,9 +745,37 @@ export function ProductGrid({
               </button>
             </div>
 
+            {(priceRequest.product.soldBy ?? 'each') === 'each' && (
+              <div
+                role="radiogroup"
+                aria-label="Price unit"
+                className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1"
+              >
+                {(['pcs', 'kg'] as const).map((unit) => (
+                  <button
+                    key={unit}
+                    type="button"
+                    role="radio"
+                    aria-checked={priceUnit === unit}
+                    onClick={() => {
+                      setPriceUnit(unit);
+                      setPriceError('');
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                      priceUnit === unit
+                        ? 'bg-white text-emerald-700 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    {unit === 'pcs' ? 'Per pcs' : 'Per kg'}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <label className="mt-4 block">
               <span className="mb-1.5 block text-xs font-medium text-slate-600">
-                Price per item (Rp)
+                {priceUnit === 'kg' ? 'Price per kg (Rp)' : 'Price per item (Rp)'}
               </span>
               <input
                 type="text"
@@ -705,6 +796,74 @@ export function ProductGrid({
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-lg font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
               />
             </label>
+            {priceUnit === 'kg' && (() => {
+              const price = Number(priceDraft) || 0;
+              const pcs = Number(pcsDraft) || 0;
+              const weight = Number(weightDraft) || 0;
+              const inCart = cartKgByProduct.get(priceRequest.product.id) ?? {
+                pcs: 0,
+                kg: 0,
+              };
+              return (
+                <>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="mb-1.5 block text-xs font-medium text-slate-600">
+                        Quantity (pcs)
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Quantity in pieces"
+                        value={pcsDraft}
+                        onChange={(e) => {
+                          setPcsDraft(sanitizeQtyInput(e.target.value, 'each'));
+                          setPriceError('');
+                        }}
+                        placeholder="1"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-xs font-medium text-slate-600">
+                        Total weight (kg)
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label="Total weight in kg"
+                        value={weightDraft}
+                        onChange={(e) => {
+                          setWeightDraft(sanitizeQtyInput(e.target.value, 'weight'));
+                          setPriceError('');
+                        }}
+                        placeholder="0.0"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-base font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-3 space-y-1 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    <div className="flex justify-between gap-2">
+                      <span>
+                        {pcs} pcs • {formatKg(weight)} x {formatCurrency(price)}/kg
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {formatCurrency(Math.round(price * weight))}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-t border-slate-200 pt-1">
+                      <span>Total {priceRequest.product.name} in cart</span>
+                      <span className="font-semibold text-emerald-700">
+                        {inCart.pcs + pcs} pcs •{' '}
+                        {formatKg(roundToThreeDecimals(inCart.kg + weight))}
+                      </span>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+
             {priceError && (
               <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600">
                 {priceError}

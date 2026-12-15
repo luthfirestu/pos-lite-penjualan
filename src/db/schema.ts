@@ -14,6 +14,13 @@ export type CashMovementType = 'pay_in' | 'pay_out';
 export type SoldBy = 'each' | 'weight';
 
 /**
+ * Satuan harga baris keranjang (dipilih sales saat input harga).
+ * - pcs: harga per butir/pcs, total = harga x qty.
+ * - kg: harga per kg, total = harga x berat total (weightKg); qty = jumlah butir.
+ */
+export type PriceUnit = 'pcs' | 'kg';
+
+/**
  * - superuser: kelola semua data, bisa jualan harian & bazaar.
  * - sales: jualan harian, harga diisi per transaksi.
  * - bazaar: akun kasir bazaar (mis. "general"), harga patokan dari master Items.
@@ -162,6 +169,10 @@ export interface CartItem {
   unitCost: number;
   qty: number;
   soldBy?: SoldBy;
+  /** Kosong = 'pcs' (transaksi lama). */
+  priceUnit?: PriceUnit;
+  /** Berat total baris dalam kg, dipakai jika priceUnit = 'kg'. */
+  weightKg?: number;
   discountAmount: number;
   isBonus?: boolean;
   note?: string;
@@ -196,6 +207,25 @@ export interface PaymentEntry {
   paidAt?: string;
   /** Nama sales yang mengonfirmasi pembayaran. */
   confirmedBy?: string;
+  /** Path foto bukti bayar di Supabase Storage (bucket payment-proofs). */
+  proofPath?: string;
+}
+
+/**
+ * Foto bukti bayar yang sudah dikompres. Disimpan lokal dulu (offline-first),
+ * lalu diunggah ke Supabase Storage saat sync. Setelah terunggah, blob lokal
+ * dihapus supaya penyimpanan perangkat tidak penuh.
+ */
+export interface PaymentProof {
+  /** Sama dengan path di Storage, mis. "trx-123/proof-456.jpg". */
+  path: string;
+  transactionId: string;
+  blob?: Blob;
+  mimeType: string;
+  sizeBytes: number;
+  uploadStatus: 'pending' | 'uploaded' | 'error';
+  errorMessage?: string;
+  createdAt: string;
 }
 
 export interface TransactionRecord {
@@ -261,6 +291,7 @@ export class PosDatabase extends Dexie {
   modifiers!: Table<ModifierGroup, string>;
   discounts!: Table<DiscountPreset, string>;
   users!: Table<UserAccount, string>;
+  paymentProofs!: Table<PaymentProof, string>;
   syncQueue!: Table<SyncQueueItem, number>;
 
   constructor() {
@@ -296,6 +327,10 @@ export class PosDatabase extends Dexie {
       openTickets: 'id, label, salesId, createdAt, updatedAt, syncStatus',
       users: 'id, username, role, updatedAt, syncStatus',
     });
+
+    this.version(4).stores({
+      paymentProofs: 'path, transactionId, uploadStatus, createdAt',
+    });
   }
 }
 
@@ -304,3 +339,4 @@ export const db = new PosDatabase();
 export function channelOf(record: { channel?: SalesChannel }): SalesChannel {
   return record.channel ?? 'sales';
 }
+

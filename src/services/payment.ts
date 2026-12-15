@@ -67,6 +67,8 @@ export interface RegisterPaymentInput {
   amount: number;
   referenceNo?: string;
   confirmedBy?: string;
+  /** Path foto bukti bayar (dari saveProofLocally). */
+  proofPath?: string;
 }
 
 /**
@@ -104,6 +106,7 @@ export async function registerPayment(
     const ref = input.referenceNo?.trim();
     if (ref) entry.referenceNo = ref;
     if (input.confirmedBy) entry.confirmedBy = input.confirmedBy;
+    if (input.proofPath) entry.proofPath = input.proofPath;
 
     updated = {
       ...trx,

@@ -25,6 +25,7 @@ import {
 } from '../../db/schema';
 import { calculateCartTotals, usePosStore } from '../../stores/posStore';
 import { useAuthStore } from '../../stores/authStore';
+import { formatKg, lineGrossOf } from '../../services/lineAmount';
 
 interface CartPanelProps {
   /** Mode kasir: dipakai untuk memisahkan tiket open sales & bazaar. */
@@ -98,6 +99,7 @@ export function CartPanel({
     customerName,
     activeTicketLabel,
     updateQty,
+    setItemWeight,
     setItemDiscount,
     removeItem,
     setOrderDiscount,
@@ -116,6 +118,8 @@ export function CartPanel({
   const [showTicketInput, setShowTicketInput] = useState(false);
   const [savingTicket, setSavingTicket] = useState(false);
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  /** Draft input berat (kg) baris harga-per-kg yang sedang diketik. */
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
   const editingLineIdsRef = useRef<Set<string>>(new Set());
 
   // Bonus modal state
@@ -227,7 +231,10 @@ export function CartPanel({
         if (editingLineIdsRef.current.has(item.lineId) && prev[item.lineId] !== undefined) {
           next[item.lineId] = prev[item.lineId];
         } else {
-          const soldBy = productSoldByMap.get(item.productId) ?? 'each';
+          const soldBy =
+            item.priceUnit === 'kg'
+              ? 'each'
+              : productSoldByMap.get(item.productId) ?? 'each';
           next[item.lineId] = formatQtyDisplay(item.qty, soldBy);
         }
       }
@@ -238,7 +245,7 @@ export function CartPanel({
   useEffect(() => {
     for (const item of items) {
       const presetId = itemDiscountIds[item.lineId];
-      const lineGross = item.unitPrice * item.qty;
+      const lineGross = lineGrossOf(item);
 
       if (presetId) {
         const preset = liveDiscounts.find((d) => d.id === presetId);
@@ -272,7 +279,7 @@ export function CartPanel({
     }
 
     const preset = liveDiscounts.find((d) => d.id === discountId);
-    const lineGross = targetItem.unitPrice * targetItem.qty;
+    const lineGross = lineGrossOf(targetItem);
     setItemDiscount(lineId, computeItemDiscountAmount(preset, lineGross));
   };
 
@@ -340,11 +347,44 @@ export function CartPanel({
     applyDirectQty(lineId, parsed, soldBy);
   };
 
+  const commitWeightDraft = (lineId: string) => {
+    const draft = weightDrafts[lineId];
+    setWeightDrafts((prev) => {
+      const next = { ...prev };
+      delete next[lineId];
+      return next;
+    });
+    if (draft === undefined) return;
+    const parsed = Number(draft);
+    if (!draft || Number.isNaN(parsed) || parsed <= 0) return; // abaikan, pakai berat lama
+    setItemWeight(lineId, parsed);
+  };
+
+  /** Akumulasi pcs & kg per item (baris harga per kg) untuk ringkasan berat. */
+  const kgSummary = useMemo(() => {
+    const map = new Map<string, { name: string; pcs: number; kg: number; lines: number }>();
+    for (const item of items) {
+      if (item.priceUnit !== 'kg') continue;
+      const key = `${item.productId}__${item.variantId ?? ''}`;
+      const prev = map.get(key);
+      const name = item.variantName
+        ? `${item.productName} (${item.variantName})`
+        : item.productName;
+      map.set(key, {
+        name,
+        pcs: (prev?.pcs ?? 0) + item.qty,
+        kg: roundToThreeDecimals((prev?.kg ?? 0) + (item.weightKg ?? 0)),
+        lines: (prev?.lines ?? 0) + 1,
+      });
+    }
+    return [...map.values()];
+  }, [items]);
+
   const subtotal = useMemo(
     () =>
       items.reduce(
         (sum, item) =>
-          sum + Math.max(0, item.unitPrice * item.qty - item.discountAmount),
+          sum + Math.max(0, lineGrossOf(item) - item.discountAmount),
         0
       ),
     [items]
@@ -468,9 +508,12 @@ export function CartPanel({
           </div>
         ) : (
           items.map((item) => {
-            const soldBy: SoldBy = productSoldByMap.get(item.productId) ?? 'each';
+            const isPerKg = item.priceUnit === 'kg';
+            const soldBy: SoldBy = isPerKg
+              ? 'each'
+              : productSoldByMap.get(item.productId) ?? 'each';
             const isBonusLine = item.lineId.endsWith('__bonus');
-            const lineGross = item.unitPrice * item.qty;
+            const lineGross = lineGrossOf(item);
             const lineSubtotal = Math.max(0, lineGross - item.discountAmount);
             const displayQty =
               qtyDrafts[item.lineId] ?? formatQtyDisplay(item.qty, soldBy);
@@ -498,8 +541,13 @@ export function CartPanel({
                       )}
                       <span>
                         @{formatCurrency(item.unitPrice)}
-                        {soldBy === 'weight' ? ' / unit wt' : ''}
+                        {isPerKg ? '/kg' : soldBy === 'weight' ? ' / unit wt' : ''}
                       </span>
+                      {isPerKg && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                          {item.qty} pcs • {formatKg(item.weightKg ?? 0)}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 flex items-center gap-1.5 text-xs">
                       <span className="font-semibold text-emerald-700">
@@ -562,6 +610,35 @@ export function CartPanel({
                   </div>
                 </div>
 
+                {isPerKg && (
+                  <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px] text-slate-600">
+                    <span>Total weight</span>
+                    <span className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={`Total weight for ${item.productName}`}
+                        value={
+                          weightDrafts[item.lineId] ??
+                          String(roundToThreeDecimals(item.weightKg ?? 0))
+                        }
+                        onChange={(e) =>
+                          setWeightDrafts((prev) => ({
+                            ...prev,
+                            [item.lineId]: sanitizeQtyInput(e.target.value, 'weight'),
+                          }))
+                        }
+                        onBlur={() => commitWeightDraft(item.lineId)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                        }}
+                        className="h-6 w-16 rounded-md border border-slate-200 px-1 text-center text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none"
+                      />
+                      <span>kg</span>
+                    </span>
+                  </label>
+                )}
+
                 {/* Per-Item Discount Selector */}
                 {!isBonusLine && liveDiscounts.length > 0 && (
                   <label className="flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px]">
@@ -592,6 +669,21 @@ export function CartPanel({
           })
         )}
       </div>
+
+      {/* Akumulasi berat item yang dijual per kg */}
+      {kgSummary.length > 0 && (
+        <div className="border-t border-slate-200 bg-amber-50/60 px-4 py-2 text-xs">
+          <p className="mb-1 font-semibold text-amber-900">Total weight per item</p>
+          {kgSummary.map((row) => (
+            <div key={row.name} className="flex justify-between gap-2 text-slate-700">
+              <span className="truncate">{row.name}</span>
+              <span className="shrink-0 font-semibold">
+                {row.pcs} pcs • {formatKg(row.kg)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Discount, Note & Summary */}
       <div className="space-y-2.5 border-t border-slate-200 bg-slate-50/60 p-4">

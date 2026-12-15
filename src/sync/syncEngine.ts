@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Network } from '@capacitor/network';
 import type { Table } from 'dexie';
 import { db, type SyncEntity, type SyncStatus } from '../db/schema';
+import { uploadPendingProofs } from '../services/paymentProof';
 
 export interface SyncResult {
   pushed: number;
@@ -49,7 +50,7 @@ let supabaseInstance: SupabaseClient | null = null;
 let isSyncing = false;
 const missingRemoteTables = new Set<string>();
 
-function getSupabaseClient(): SupabaseClient | null {
+export function getSupabaseClient(): SupabaseClient | null {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
@@ -304,6 +305,12 @@ export async function runSync(
     let pulled = 0;
     let failed = 0;
     let lastErrorMessage = '';
+
+    // Foto bukti bayar diunggah dulu ke Storage; gagal tidak menghentikan sync data.
+    const proofResult = await uploadPendingProofs(supabase);
+    pushed += proofResult.uploaded;
+    failed += proofResult.failed;
+    if (proofResult.lastError) lastErrorMessage = proofResult.lastError;
 
     const pendingItems = await db.syncQueue
       .where('status')

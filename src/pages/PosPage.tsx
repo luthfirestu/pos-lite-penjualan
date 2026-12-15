@@ -17,6 +17,7 @@ import {
   type OpenTicket,
   type SalesChannel,
 } from '../db/schema';
+import { lineGrossOf } from '../services/lineAmount';
 import { usePosStore } from '../stores/posStore';
 import { useAuthStore } from '../stores/authStore';
 import { ProductGrid } from '../components/pos/ProductGrid';
@@ -254,7 +255,7 @@ export function PosPage({ mode = 'sales' }: PosPageProps) {
                 openTickets.map((ticket) => {
                   const ticketSubtotal = ticket.items.reduce(
                     (sum, i) =>
-                      sum + Math.max(0, i.unitPrice * i.qty - i.discountAmount),
+                      sum + Math.max(0, lineGrossOf(i) - i.discountAmount),
                     0
                   );
                   const ticketTotal = Math.max(

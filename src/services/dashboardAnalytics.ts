@@ -5,6 +5,7 @@ import type {
   TransactionRecord,
   UserAccount,
 } from '../db/schema';
+import { lineGrossOf } from './lineAmount';
 import { getAmountDue } from './payment';
 
 /**
@@ -414,7 +415,7 @@ export function rankProducts(
     if (trx.isDeleted || trx.status === 'refunded') continue;
     for (const item of trx.items) {
       if (isBonusLine(item)) continue;
-      const revenue = Math.max(0, item.unitPrice * item.qty - item.discountAmount);
+      const revenue = Math.max(0, lineGrossOf(item) - item.discountAmount);
       const row = rows.get(item.productId) ?? {
         id: item.productId,
         name: productNameById.get(item.productId) ?? item.productName,

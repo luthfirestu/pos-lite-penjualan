@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import { Download, Image as ImageIcon, Printer } from 'lucide-react';
 import type { TransactionRecord } from '../db/schema';
 import {
   INVOICE_COMPANY,
@@ -12,6 +12,8 @@ import {
   type InvoiceData,
 } from '../services/invoice';
 import { paymentStateBadgeClass } from '../services/payment';
+import { resolveProofUrl } from '../services/paymentProof';
+import { getSupabaseClient } from '../sync/syncEngine';
 
 interface InvoiceViewProps {
   trx: TransactionRecord;
@@ -39,7 +41,7 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
             <p className="truncate text-sm font-bold text-slate-900">
               {INVOICE_COMPANY.name}
             </p>
-            <p className="text-[11px] text-slate-500">Sales Invoice</p>
+            <p className="text-[11px] text-slate-500">Sales {invoice.kindLabel}</p>
           </div>
         </div>
         <span
@@ -62,11 +64,11 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
         )}
 
         <h4 className="text-lg font-bold break-all text-emerald-700">
-          Invoice {invoice.number}
+          {invoice.kindLabel} {invoice.number}
         </h4>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <InfoItem label="Invoice Date" value={formatInvoiceDate(invoice.date)} />
+          <InfoItem label={`${invoice.kindLabel} Date`} value={formatInvoiceDate(invoice.date)} />
           <InfoItem label="Salesperson" value={invoice.salesName} />
           <InfoItem
             label="Payment Method"
@@ -94,7 +96,8 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
                 <td className="py-2 pr-2">
                   <p className="font-medium text-slate-900">{line.description}</p>
                   <p className="text-[11px] text-slate-500 sm:hidden">
-                    {line.qty} x {formatCurrency(line.unitPrice)}
+                    {line.qtyLabel} x {formatCurrency(line.unitPrice)}
+                    {line.priceUnit === 'kg' ? '/kg' : ''}
                   </p>
                   {line.details.map((detail) => (
                     <p key={detail} className="text-[11px] text-slate-500">
@@ -113,10 +116,11 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
                   )}
                 </td>
                 <td className="hidden py-2 pr-2 text-right sm:table-cell">
-                  {line.qty}
+                  {line.qtyLabel}
                 </td>
                 <td className="hidden py-2 pr-2 text-right whitespace-nowrap sm:table-cell">
                   {formatCurrency(line.unitPrice)}
+                  {line.priceUnit === 'kg' ? '/kg' : ''}
                 </td>
                 <td className="py-2 text-right font-semibold whitespace-nowrap text-slate-900">
                   {formatCurrency(line.amount)}
@@ -235,6 +239,7 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
               </span>
               <span>{formatCurrency(payment.amount)}</span>
             </div>
+            {payment.proofPath && <ProofLink path={payment.proofPath} />}
             {payment.tenderedAmount !== undefined && payment.tenderedAmount > 0 && (
               <div className="flex justify-between gap-2">
                 <span>Cash tendered</span>
@@ -269,6 +274,41 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
   );
 }
 
+/** Buka foto bukti bayar (lokal bila belum ter-sync, selain itu dari Supabase). */
+function ProofLink({ path }: { path: string }) {
+  const [loading, setLoading] = useState(false);
+
+  const open = async () => {
+    if (loading) return;
+    // Buka tab dulu (sinkron dengan klik) supaya tidak diblokir popup blocker.
+    const win = window.open('', '_blank');
+    setLoading(true);
+    try {
+      const resolved = await resolveProofUrl(path, getSupabaseClient());
+      if (!resolved) {
+        win?.close();
+        window.alert('Payment proof is not available (offline or not uploaded yet).');
+        return;
+      }
+      if (win) win.location.href = resolved.url;
+      else window.location.assign(resolved.url);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={() => void open()}
+      className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+    >
+      <ImageIcon className="h-3 w-3" />
+      <span>{loading ? 'Opening...' : 'View payment proof'}</span>
+    </button>
+  );
+}
+
 interface InvoiceActionsProps {
   trx: TransactionRecord;
   salesName?: string;
@@ -278,6 +318,7 @@ interface InvoiceActionsProps {
 /** Tombol Download (PDF) & Print invoice. Library PDF dimuat saat dibutuhkan. */
 export function InvoiceActions({ trx, salesName, showPrint = true }: InvoiceActionsProps) {
   const [busy, setBusy] = useState<'download' | 'print' | null>(null);
+  const kindLabel = useMemo(() => buildInvoiceData(trx, salesName).kindLabel, [trx, salesName]);
 
   const run = async (kind: 'download' | 'print') => {
     if (busy) return;
@@ -295,7 +336,7 @@ export function InvoiceActions({ trx, salesName, showPrint = true }: InvoiceActi
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unexpected error.';
-      window.alert(`Failed to generate invoice: ${message}`);
+      window.alert(`Failed to generate document: ${message}`);
     } finally {
       setBusy(null);
     }
@@ -310,7 +351,7 @@ export function InvoiceActions({ trx, salesName, showPrint = true }: InvoiceActi
         className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
       >
         <Download className="h-3.5 w-3.5" />
-        <span>{busy === 'download' ? 'Preparing...' : 'Download Invoice'}</span>
+        <span>{busy === 'download' ? 'Preparing...' : `Download ${kindLabel}`}</span>
       </button>
       {showPrint && (
         <button
