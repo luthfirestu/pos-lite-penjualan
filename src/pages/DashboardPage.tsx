@@ -44,7 +44,6 @@ import {
   computeMetrics,
   getPeriod,
   inRange,
-  MONTH_NAMES,
   paymentMix,
   percentChange,
   PERIOD_OPTIONS,
@@ -59,7 +58,6 @@ import {
   type BucketUnit,
   type Insight,
   type InsightTarget,
-  type MonthYear,
   type PeriodKey,
   type RankRow,
   type TrendPoint,
@@ -131,13 +129,28 @@ function greeting(now: Date): string {
   return 'Good evening';
 }
 
+/** Date -> "YYYY-MM-DD" (waktu lokal) untuk <input type="date">. */
+function toDateInput(date: Date): string {
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${m}-${d}`;
+}
+
+function fromDateInput(value: string, fallback: Date): Date {
+  const [y, m, d] = value.split('-').map(Number);
+  if (!y || !m || !d) return startOfDay(fallback);
+  return new Date(y, m - 1, d);
+}
+
 function formatRange(from: Date, to: Date): string {
   const last = new Date(to.getTime() - 1);
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
   if (startOfDay(from).getTime() === startOfDay(last).getTime()) {
     return from.toLocaleDateString('en-GB', { weekday: 'long', ...opts });
   }
-  return `${from.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${last.toLocaleDateString('en-GB', opts)}`;
+  const fromOpts: Intl.DateTimeFormatOptions =
+    from.getFullYear() === last.getFullYear() ? { day: 'numeric', month: 'short' } : opts;
+  return `${from.toLocaleDateString('en-GB', fromOpts)} – ${last.toLocaleDateString('en-GB', opts)}`;
 }
 
 export function DashboardPage({
@@ -147,10 +160,9 @@ export function DashboardPage({
 }) {
   const session = useAuthStore((state) => state.session);
   const [periodKey, setPeriodKey] = useState<PeriodKey>('today');
-  const [pickedMonth, setPickedMonth] = useState<MonthYear>(() => {
-    const d = new Date();
-    return { year: d.getFullYear(), month: d.getMonth() };
-  });
+  const [customFrom, setCustomFrom] = useState(() => toDateInput(new Date()));
+  const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
+  const [pickedYear, setPickedYear] = useState(() => new Date().getFullYear());
   const [salesId, setSalesId] = useState<string>(ALL_SALES);
   const [view, setView] = useState<'overview' | 'report'>('overview');
   const [now, setNow] = useState(() => new Date());
@@ -181,23 +193,33 @@ export function DashboardPage({
   const salesNameOf = useSalesNameOf();
   const salesOptions = useSalesOptions(allTransactions);
 
-  const period = useMemo(
-    () => getPeriod(periodKey, now, pickedMonth),
-    [periodKey, now, pickedMonth]
-  );
+  // Transaksi paling lama: batas "All time" dan daftar tahun.
+  const earliest = useMemo(() => {
+    let min: Date | undefined;
+    for (const t of allTransactions) {
+      const d = new Date(t.createdAt);
+      if (!Number.isNaN(d.getTime()) && (!min || d < min)) min = d;
+    }
+    return min;
+  }, [allTransactions]);
 
-  // Daftar tahun: dari transaksi tertua sampai tahun ini.
   const yearOptions = useMemo(() => {
     const thisYear = now.getFullYear();
-    let oldest = thisYear;
-    for (const t of allTransactions) {
-      const y = new Date(t.createdAt).getFullYear();
-      if (!Number.isNaN(y) && y < oldest) oldest = y;
-    }
+    const oldest = earliest ? Math.min(earliest.getFullYear(), thisYear) : thisYear;
     const years: number[] = [];
     for (let y = thisYear; y >= oldest; y--) years.push(y);
     return years;
-  }, [allTransactions, now]);
+  }, [earliest, now]);
+
+  const period = useMemo(
+    () =>
+      getPeriod(periodKey, now, {
+        custom: { from: fromDateInput(customFrom, now), to: fromDateInput(customTo, now) },
+        year: pickedYear,
+        earliest,
+      }),
+    [periodKey, now, customFrom, customTo, pickedYear, earliest]
+  );
 
   const data = useMemo(() => {
     const bySales =
@@ -315,8 +337,12 @@ export function DashboardPage({
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
             <CalendarDays className="h-3.5 w-3.5" />
             {formatRange(period.current.from, period.current.to)}
-            <span className="text-slate-300">·</span>
-            compared with {formatRange(period.previous.from, period.previous.to)}
+            {period.hasComparison && (
+              <>
+                <span className="text-slate-300">·</span>
+                compared with {formatRange(period.previous.from, period.previous.to)}
+              </>
+            )}
           </p>
         </div>
 
@@ -343,48 +369,51 @@ export function DashboardPage({
               </button>
             ))}
           </div>
-          {periodKey === 'pickMonth' && (
-            <div className="flex items-center gap-1">
-              <select
-                aria-label="Month"
-                value={pickedMonth.month}
-                onChange={(e) =>
-                  setPickedMonth((p) => ({ ...p, month: Number(e.target.value) }))
-                }
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
-              >
-                {MONTH_NAMES.map((name, i) => (
-                  <option
-                    key={name}
-                    value={i}
-                    disabled={
-                      pickedMonth.year === now.getFullYear() && i > now.getMonth()
-                    }
-                  >
-                    {name}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Year"
-                value={pickedMonth.year}
+          {periodKey === 'custom' && (
+            <div className="flex items-center gap-1 text-xs text-slate-500">
+              <input
+                type="date"
+                aria-label="From date"
+                value={customFrom}
+                max={toDateInput(now)}
                 onChange={(e) => {
-                  const year = Number(e.target.value);
-                  setPickedMonth((p) => ({
-                    year,
-                    month:
-                      year === now.getFullYear() ? Math.min(p.month, now.getMonth()) : p.month,
-                  }));
+                  const v = e.target.value;
+                  if (!v) return;
+                  setCustomFrom(v);
+                  if (v > customTo) setCustomTo(v);
                 }}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
-              >
-                {yearOptions.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
+                className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
+              />
+              <span>–</span>
+              <input
+                type="date"
+                aria-label="To date"
+                value={customTo}
+                min={customFrom}
+                max={toDateInput(now)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  setCustomTo(v);
+                  if (v < customFrom) setCustomFrom(v);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
+              />
             </div>
+          )}
+          {periodKey === 'year' && (
+            <select
+              aria-label="Year"
+              value={pickedYear}
+              onChange={(e) => setPickedYear(Number(e.target.value))}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+            >
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
           )}
           <SalesFilterSelect value={salesId} onChange={setSalesId} options={salesOptions} />
         </div>
@@ -433,7 +462,7 @@ export function DashboardPage({
               icon={Wallet}
               label="Net Sales"
               value={formatCurrency(current.netSales)}
-              change={percentChange(current.netSales, previous.netSales)}
+              change={period.hasComparison ? percentChange(current.netSales, previous.netSales) : undefined}
               compareLabel={period.compareLabel}
               emphasis
             />
@@ -441,21 +470,21 @@ export function DashboardPage({
               icon={Receipt}
               label="Transactions"
               value={formatNumber(current.trxCount)}
-              change={percentChange(current.trxCount, previous.trxCount)}
+              change={period.hasComparison ? percentChange(current.trxCount, previous.trxCount) : undefined}
               compareLabel={period.compareLabel}
             />
             <KpiCard
               icon={ShoppingCart}
               label="Average / Transaction"
               value={formatCurrency(current.avgTicket)}
-              change={percentChange(current.avgTicket, previous.avgTicket)}
+              change={period.hasComparison ? percentChange(current.avgTicket, previous.avgTicket) : undefined}
               compareLabel={period.compareLabel}
             />
             <KpiCard
               icon={Coins}
               label="Gross Profit (Est.)"
               value={formatCurrency(current.grossProfit)}
-              change={percentChange(current.grossProfit, previous.grossProfit)}
+              change={period.hasComparison ? percentChange(current.grossProfit, previous.grossProfit) : undefined}
               compareLabel={period.compareLabel}
               hint={`Margin ${Math.round(current.margin * 100)}%`}
             />
@@ -463,7 +492,7 @@ export function DashboardPage({
               icon={Package}
               label="Items Sold"
               value={formatNumber(current.itemsSold)}
-              change={percentChange(current.itemsSold, previous.itemsSold)}
+              change={period.hasComparison ? percentChange(current.itemsSold, previous.itemsSold) : undefined}
               compareLabel={period.compareLabel}
             />
             <KpiCard
@@ -484,9 +513,13 @@ export function DashboardPage({
             <Card
               className="xl:col-span-2"
               title="Sales Trend"
-              subtitle={`Net sales per ${period.bucket === 'hour' ? 'hour' : 'day'}`}
+              subtitle={`Net sales per ${period.bucket}`}
             >
-              <TrendChart points={data.trend} bucket={period.bucket} compareLabel={period.compareLabel} />
+              <TrendChart
+                points={data.trend}
+                bucket={period.bucket}
+                compareLabel={period.hasComparison ? period.compareLabel : ''}
+              />
             </Card>
 
             <Card title="Insights & Alerts" subtitle="Calculated automatically from the latest data">
@@ -764,9 +797,11 @@ function TrendChart({
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600" /> This period
         </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-0.5 w-3 rounded-full bg-slate-400" /> Comparison ({compareLabel.replace(/^vs /, '')})
-        </span>
+        {compareLabel && (
+          <span className="flex items-center gap-1.5">
+            <span className="h-0.5 w-3 rounded-full bg-slate-400" /> Comparison ({compareLabel.replace(/^vs /, '')})
+          </span>
+        )}
       </div>
 
       <div className="relative h-52 pl-11" onMouseLeave={() => setHover(null)}>
@@ -838,10 +873,12 @@ function TrendChart({
                 </p>
               </>
             )}
-            <p className="mt-0.5 flex justify-between gap-2 text-slate-500">
-              <span>Comparison</span>
-              <span>{formatCurrency(hovered.previous)}</span>
-            </p>
+            {compareLabel && (
+              <p className="mt-0.5 flex justify-between gap-2 text-slate-500">
+                <span>Comparison</span>
+                <span>{formatCurrency(hovered.previous)}</span>
+              </p>
+            )}
           </div>
         )}
 
@@ -866,10 +903,10 @@ function TrendChart({
           <table className="w-full text-left">
             <thead>
               <tr className="border-b border-slate-200">
-                <th className="py-1">{bucket === 'hour' ? 'Hour' : 'Date'}</th>
+                <th className="py-1">{bucket === 'hour' ? 'Hour' : bucket === 'month' ? 'Month' : 'Date'}</th>
                 <th className="py-1 text-right">Transactions</th>
                 <th className="py-1 text-right">Net Sales</th>
-                <th className="py-1 text-right">Comparison</th>
+                {compareLabel && <th className="py-1 text-right">Comparison</th>}
               </tr>
             </thead>
             <tbody>
@@ -880,7 +917,9 @@ function TrendChart({
                     <td className="py-1">{p.title}</td>
                     <td className="py-1 text-right">{p.trxCount}</td>
                     <td className="py-1 text-right">{formatCurrency(p.value)}</td>
-                    <td className="py-1 text-right">{formatCurrency(p.previous)}</td>
+                    {compareLabel && (
+                      <td className="py-1 text-right">{formatCurrency(p.previous)}</td>
+                    )}
                   </tr>
                 ))}
             </tbody>

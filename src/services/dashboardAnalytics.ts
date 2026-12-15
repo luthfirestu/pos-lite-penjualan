@@ -19,7 +19,9 @@ export type PeriodKey =
   | '30d'
   | 'month'
   | 'lastMonth'
-  | 'pickMonth';
+  | 'custom'
+  | 'year'
+  | 'all';
 
 export interface DateRange {
   /** Inklusif. */
@@ -28,13 +30,15 @@ export interface DateRange {
   to: Date;
 }
 
-export type BucketUnit = 'hour' | 'day';
+export type BucketUnit = 'hour' | 'day' | 'month';
 
 export interface PeriodInfo {
   key: PeriodKey;
   label: string;
-  /** Teks pembanding, mis. "vs kemarin". */
+  /** Teks pembanding, mis. "vs kemarin". Kosong bila tidak ada pembanding. */
   compareLabel: string;
+  /** false untuk "All time": tidak ada periode sebelumnya. */
+  hasComparison: boolean;
   current: DateRange;
   previous: DateRange;
   bucket: BucketUnit;
@@ -47,7 +51,9 @@ export const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
   { key: '30d', label: '30 days' },
   { key: 'month', label: 'This month' },
   { key: 'lastMonth', label: 'Last month' },
-  { key: 'pickMonth', label: 'Pick month' },
+  { key: 'custom', label: 'Custom' },
+  { key: 'year', label: 'Year' },
+  { key: 'all', label: 'All time' },
 ];
 
 export const MONTH_NAMES = [
@@ -65,11 +71,17 @@ export const MONTH_NAMES = [
   'December',
 ];
 
-/** Bulan-tahun pilihan untuk periode 'pickMonth'. month: 0..11. */
-export interface MonthYear {
-  year: number;
-  month: number;
+export interface PeriodOptions {
+  /** Untuk 'custom': tanggal awal & akhir, keduanya inklusif (jam diabaikan). */
+  custom?: { from: Date; to: Date };
+  /** Untuk 'year'. */
+  year?: number;
+  /** Untuk 'all': waktu transaksi paling lama. */
+  earliest?: Date;
 }
+
+/** Jumlah hari maksimum yang masih digambar per hari; lebih dari ini per bulan. */
+const MAX_DAILY_BUCKETS = 92;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -87,27 +99,67 @@ function startOfMonth(date: Date, offsetMonths = 0): Date {
   return new Date(date.getFullYear(), date.getMonth() + offsetMonths, 1);
 }
 
+function formatDay(date: Date): string {
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function getPeriod(
   key: PeriodKey,
   now: Date = new Date(),
-  picked?: MonthYear
+  options: PeriodOptions = {}
 ): PeriodInfo {
+  const info = getPeriodBase(key, now, options);
+  return { hasComparison: true, ...info };
+}
+
+function getPeriodBase(
+  key: PeriodKey,
+  now: Date,
+  options: PeriodOptions
+): Omit<PeriodInfo, 'hasComparison'> & { hasComparison?: boolean } {
   const today = startOfDay(now);
   const label = PERIOD_OPTIONS.find((p) => p.key === key)?.label ?? key;
 
   switch (key) {
-    case 'pickMonth': {
-      // Satu bulan penuh pilihan user, dibandingkan dengan bulan sebelumnya.
-      const year = picked?.year ?? now.getFullYear();
-      const month = picked?.month ?? now.getMonth();
-      const from = new Date(year, month, 1);
+    case 'custom': {
+      // Rentang bebas (inklusif), dibandingkan dengan rentang sepanjang itu tepat sebelumnya.
+      let a = startOfDay(options.custom?.from ?? now);
+      let b = startOfDay(options.custom?.to ?? options.custom?.from ?? now);
+      if (b < a) [a, b] = [b, a];
+      const to = addDays(b, 1);
+      const days = Math.round((to.getTime() - a.getTime()) / DAY_MS);
+      const single = days === 1;
       return {
         key,
-        label: `${MONTH_NAMES[from.getMonth()]} ${from.getFullYear()}`,
-        compareLabel: 'vs the previous month',
-        current: { from, to: new Date(year, month + 1, 1) },
-        previous: { from: new Date(year, month - 1, 1), to: from },
-        bucket: 'day',
+        label: single ? formatDay(a) : `${formatDay(a)} – ${formatDay(b)}`,
+        compareLabel: single ? 'vs the previous day' : `vs the previous ${days} days`,
+        current: { from: a, to },
+        previous: { from: addDays(a, -days), to: a },
+        bucket: single ? 'hour' : days <= MAX_DAILY_BUCKETS ? 'day' : 'month',
+      };
+    }
+    case 'year': {
+      const year = options.year ?? now.getFullYear();
+      return {
+        key,
+        label: String(year),
+        compareLabel: 'vs the previous year',
+        current: { from: new Date(year, 0, 1), to: new Date(year + 1, 0, 1) },
+        previous: { from: new Date(year - 1, 0, 1), to: new Date(year, 0, 1) },
+        bucket: 'month',
+      };
+    }
+    case 'all': {
+      const earliest = options.earliest && options.earliest < now ? options.earliest : now;
+      const from = new Date(earliest.getFullYear(), earliest.getMonth(), 1);
+      return {
+        key,
+        label,
+        compareLabel: '',
+        hasComparison: false,
+        current: { from, to: addDays(today, 1) },
+        previous: { from, to: from },
+        bucket: 'month',
       };
     }
     case 'today': {
@@ -261,14 +313,22 @@ export interface TrendPoint {
 
 const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+function monthIndex(date: Date): number {
+  return date.getFullYear() * 12 + date.getMonth();
+}
+
 function bucketCount(range: DateRange, unit: BucketUnit): number {
   if (unit === 'hour') return 24;
+  if (unit === 'month') {
+    return Math.max(1, monthIndex(new Date(range.to.getTime() - 1)) - monthIndex(range.from) + 1);
+  }
   return Math.max(1, Math.round((startOfDay(range.to).getTime() - startOfDay(range.from).getTime()) / DAY_MS));
 }
 
 function bucketIndex(iso: string, range: DateRange, unit: BucketUnit): number {
   const d = new Date(iso);
   if (unit === 'hour') return d.getHours();
+  if (unit === 'month') return monthIndex(d) - monthIndex(range.from);
   return Math.round((startOfDay(d).getTime() - startOfDay(range.from).getTime()) / DAY_MS);
 }
 
@@ -288,6 +348,20 @@ export function buildTrend(
         key: `h${i}`,
         label: hh,
         title: `${hh}:00–${hh}:59`,
+        value: 0,
+        previous: 0,
+        trxCount: 0,
+        future: start.getTime() > now.getTime(),
+      };
+    }
+    if (bucket === 'month') {
+      const start = new Date(period.current.from.getFullYear(), period.current.from.getMonth() + i, 1);
+      const multiYear = n > 12 || period.current.from.getMonth() !== 0;
+      const short = MONTH_NAMES[start.getMonth()].slice(0, 3);
+      return {
+        key: `m${i}`,
+        label: multiYear ? `${short} ${String(start.getFullYear()).slice(2)}` : short,
+        title: `${MONTH_NAMES[start.getMonth()]} ${start.getFullYear()}`,
         value: 0,
         previous: 0,
         trxCount: 0,
@@ -548,14 +622,14 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       id: 'sync-error',
       tone: 'critical',
       title: `${plural(ctx.syncErrors, 'record')} failed to sync`,
-      detail: 'This data has not been saved to the server yet. Press Sync while online, or check the device connection.',
+      detail: 'This data has not been saved to the server yet.',
     });
   } else if (ctx.syncPending > 10) {
     out.push({
       id: 'sync-pending',
       tone: 'info',
       title: `${plural(ctx.syncPending, 'change')} waiting to sync`,
-      detail: 'They will be sent automatically once the device is online.',
+      detail: 'Not yet sent to the server.',
     });
   }
 
@@ -597,7 +671,7 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       tone: 'warning',
       title: `${plural(ctx.unprofitable.length, 'product')} sold at or below cost`,
       detail: listNames(ctx.unprofitable),
-      action: { label: 'Check prices', target: 'products' },
+      action: { label: 'View items', target: 'products' },
     });
   }
 
@@ -620,8 +694,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'no-sales',
       tone: 'warning',
-      title: 'No sales in this period yet',
-      detail: 'Make sure all sales devices have synced.',
+      title: 'No sales in this period',
+      detail: 'No transactions recorded on this device for this period.',
     });
   }
 
@@ -652,7 +726,7 @@ export function buildInsights(ctx: InsightContext): Insight[] {
         id: 'margin-drop',
         tone: 'warning',
         title: `Margin dropped from ${pct(previous.margin)} to ${pct(current.margin)}`,
-        detail: 'Check discounts, cost prices, or a shift toward low-margin products.',
+        detail: `Gross profit ${fmt(current.grossProfit)} from net sales ${fmt(current.netSales)}.`,
       });
     }
   }
@@ -692,7 +766,7 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       id: 'stale-tickets',
       tone: 'info',
       title: `${plural(ctx.staleTickets.length, 'open ticket')} held > 24 hours`,
-      detail: 'Saved carts that have not been paid. Complete or delete them so stock & reports stay accurate.',
+      detail: 'Saved carts that have not been paid yet.',
       action: { label: 'Open Sales', target: 'pos' },
     });
   }
@@ -702,7 +776,7 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       id: 'slow-movers',
       tone: 'info',
       title: `${plural(ctx.slow.length, 'product')} not sold in 30 days`,
-      detail: `${listNames(ctx.slow)}. Consider a promotion or bundle.`,
+      detail: `${listNames(ctx.slow)}.`,
       action: { label: 'View items', target: 'products' },
     });
   }
@@ -713,7 +787,7 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       id: 'peak',
       tone: 'info',
       title: `Busiest hour: ${DAY_NAMES[ctx.peak.day]} ${hh}:00`,
-      detail: 'Based on the last 4 weeks. Make sure stock & staff are ready at this time.',
+      detail: 'Based on the last 4 weeks.',
     });
   }
 

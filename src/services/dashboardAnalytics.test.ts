@@ -86,14 +86,40 @@ describe('getPeriod', () => {
     expect(inRange(new Date(2026, 11, 8, 23).toISOString(), p.current)).toBe(false);
     expect(inRange(new Date(2026, 11, 8, 23).toISOString(), p.previous)).toBe(true);
   });
-  it('covers a whole picked month and compares with the month before', () => {
-    const p = getPeriod('pickMonth', NOW, { year: 2025, month: 0 });
-    expect(p.label).toBe('January 2025');
-    expect(p.current.from).toEqual(new Date(2025, 0, 1));
-    expect(p.current.to).toEqual(new Date(2025, 1, 1));
-    expect(p.previous.from).toEqual(new Date(2024, 11, 1));
-    expect(p.previous.to).toEqual(new Date(2025, 0, 1));
+  it('uses a free date range and compares with the same length before it', () => {
+    const p = getPeriod('custom', NOW, {
+      custom: { from: new Date(2025, 0, 10), to: new Date(2025, 0, 19) },
+    });
+    expect(p.current.from).toEqual(new Date(2025, 0, 10));
+    expect(p.current.to).toEqual(new Date(2025, 0, 20));
+    expect(p.previous.from).toEqual(new Date(2024, 11, 31));
+    expect(p.previous.to).toEqual(new Date(2025, 0, 10));
     expect(p.bucket).toBe('day');
+  });
+
+  it('treats a single custom date as one day per hour', () => {
+    const d = new Date(2024, 5, 3);
+    const p = getPeriod('custom', NOW, { custom: { from: d, to: d } });
+    expect(p.current.to).toEqual(new Date(2024, 5, 4));
+    expect(p.bucket).toBe('hour');
+  });
+
+  it('covers a whole year per month', () => {
+    const p = getPeriod('year', NOW, { year: 2024 });
+    expect(p.current.from).toEqual(new Date(2024, 0, 1));
+    expect(p.current.to).toEqual(new Date(2025, 0, 1));
+    expect(p.previous.from).toEqual(new Date(2023, 0, 1));
+    expect(p.bucket).toBe('month');
+  });
+
+  it('covers all time from the oldest transaction without comparison', () => {
+    const p = getPeriod('all', NOW, { earliest: new Date(2023, 3, 18) });
+    expect(p.current.from).toEqual(new Date(2023, 3, 1));
+    expect(p.current.to).toEqual(new Date(2026, 11, 16));
+    expect(p.hasComparison).toBe(false);
+    const trend = buildTrend([], [], p, NOW);
+    expect(trend).toHaveLength(45);
+    expect(trend[0].title).toBe('April 2023');
   });
 });
 
