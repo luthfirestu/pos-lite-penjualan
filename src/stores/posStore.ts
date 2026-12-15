@@ -24,6 +24,7 @@ interface PosState {
   items: CartItem[];
   orderDiscountAmount: number;
   orderNote: string;
+  customerName: string;
   activeTicketId: string | null;
   activeTicketLabel: string;
   lastCompletedTransaction: TransactionRecord | null;
@@ -42,6 +43,7 @@ interface PosState {
   removeItem: (lineId: string) => void;
   setOrderDiscount: (amount: number) => void;
   setOrderNote: (note: string) => void;
+  setCustomerName: (name: string) => void;
   setActiveTicketLabel: (label: string) => void;
   clearCart: () => void;
 
@@ -148,6 +150,7 @@ export const usePosStore = create<PosState>((set, get) => ({
   items: [],
   orderDiscountAmount: 0,
   orderNote: '',
+  customerName: '',
   activeTicketId: null,
   activeTicketLabel: '',
   lastCompletedTransaction: null,
@@ -270,6 +273,10 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({ orderNote: note });
   },
 
+  setCustomerName: (name) => {
+    set({ customerName: name });
+  },
+
   setActiveTicketLabel: (label) => {
     set({ activeTicketLabel: label });
   },
@@ -279,6 +286,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       items: [],
       orderDiscountAmount: 0,
       orderNote: '',
+      customerName: '',
       activeTicketId: null,
       activeTicketLabel: '',
     });
@@ -289,6 +297,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       items,
       orderDiscountAmount,
       orderNote,
+      customerName,
       activeTicketId,
       activeTicketLabel,
     } = get();
@@ -307,6 +316,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       label,
       salesId: session?.userId,
       salesName: session?.displayName,
+      customerName: customerName.trim() || undefined,
       items,
       discountAmount: orderDiscountAmount,
       note: orderNote || undefined,
@@ -337,6 +347,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       items: ticket.items,
       orderDiscountAmount: ticket.discountAmount,
       orderNote: ticket.note ?? '',
+      customerName: ticket.customerName ?? '',
       activeTicketId: ticket.id,
       activeTicketLabel: ticket.label,
     });
@@ -363,7 +374,8 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   checkout: async ({ payments, taxRate = 0, note, shiftId, customerId }) => {
-    const { items, orderDiscountAmount, orderNote, activeTicketId } = get();
+    const { items, orderDiscountAmount, orderNote, customerName, activeTicketId } =
+      get();
     if (items.length === 0) {
       throw new Error('Keranjang masih kosong.');
     }
@@ -400,13 +412,21 @@ export const usePosStore = create<PosState>((set, get) => ({
           customerId,
           salesId: session?.userId,
           salesName: session?.displayName,
+          customerName: customerName.trim() || undefined,
           items,
           subtotal: totals.subtotal,
           discountTotal: totals.discountTotal,
           taxAmount: totals.taxAmount,
           total: totals.total,
           totalCost: totals.totalCost,
-          payments,
+          // payments kosong = "Pay Later": invoice dibuat berstatus Not Paid.
+          payments: payments.map((p) => ({
+            ...p,
+            paidAt: p.paidAt ?? now,
+            ...(session?.displayName && !p.confirmedBy
+              ? { confirmedBy: session.displayName }
+              : {}),
+          })),
           status: 'completed',
           refundedAmount: 0,
           note: (note ?? orderNote) || undefined,
@@ -472,6 +492,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       items: [],
       orderDiscountAmount: 0,
       orderNote: '',
+      customerName: '',
       activeTicketId: null,
       activeTicketLabel: '',
       lastCompletedTransaction: transactionRecord,

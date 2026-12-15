@@ -6,9 +6,12 @@ import {
   buildInvoiceData,
   formatCurrency,
   formatInvoiceDate,
+  formatPaidDate,
   paymentMethodLabel,
+  showsQrisPayment,
   type InvoiceData,
 } from '../services/invoice';
+import { paymentStateBadgeClass } from '../services/payment';
 
 interface InvoiceViewProps {
   trx: TransactionRecord;
@@ -21,7 +24,6 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
     () => buildInvoiceData(trx, salesName),
     [trx, salesName]
   );
-  const isRefunded = invoice.status === 'refunded';
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white text-xs text-slate-800">
@@ -41,17 +43,24 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
           </div>
         </div>
         <span
-          className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide ${
-            isRefunded
-              ? 'border-rose-300 bg-rose-50 text-rose-700'
-              : 'border-emerald-300 bg-emerald-50 text-emerald-700'
-          }`}
+          className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${paymentStateBadgeClass(
+            invoice.status
+          )}`}
         >
-          {isRefunded ? 'Refunded' : 'Paid'}
+          {invoice.statusLabel}
         </span>
       </div>
 
       <div className="space-y-4 px-4 py-4">
+        {invoice.customerName && (
+          <div className="ml-auto w-full sm:w-60">
+            <p className="text-[11px] font-semibold text-slate-500">Customer</p>
+            <p className="text-sm font-semibold break-words text-slate-900">
+              {invoice.customerName}
+            </p>
+          </div>
+        )}
+
         <h4 className="text-lg font-bold break-all text-emerald-700">
           Invoice {invoice.number}
         </h4>
@@ -117,7 +126,14 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
           </tbody>
         </table>
 
-        <InvoiceTotals invoice={invoice} />
+        <div className="flex flex-col-reverse gap-4 sm:flex-row sm:items-start sm:justify-between">
+          {showsQrisPayment(invoice) ? (
+            <QrisPaymentInfo invoice={invoice} />
+          ) : (
+            <span className="hidden sm:block" />
+          )}
+          <InvoiceTotals invoice={invoice} />
+        </div>
 
         {invoice.note && (
           <div className="rounded-lg bg-slate-50 px-3 py-2">
@@ -128,6 +144,41 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
 
         <p className="border-t border-slate-100 pt-3 text-center text-[11px] text-slate-400">
           {INVOICE_COMPANY.footerNote}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function QrisPaymentInfo({ invoice }: { invoice: InvoiceData }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  return (
+    <div className="flex gap-3 rounded-lg border border-slate-200 p-3 sm:max-w-xs sm:flex-1">
+      {!imageFailed && (
+        <img
+          src={INVOICE_COMPANY.qrisImageUrl}
+          alt="QRIS payment code"
+          onError={() => setImageFailed(true)}
+          className="w-28 shrink-0 self-start rounded-md border border-slate-100 bg-white object-contain"
+        />
+      )}
+      <div className="min-w-0 space-y-1">
+        <p className="text-sm font-bold text-slate-900">QRIS Payment</p>
+        <p className="text-[11px] text-slate-500">
+          {INVOICE_COMPANY.qrisInstruction}
+        </p>
+        <div className="pt-1">
+          <p className="text-[11px] text-slate-500">Amount to pay</p>
+          <p className="text-sm font-bold text-slate-900">
+            {formatCurrency(invoice.amountDue)}
+          </p>
+        </div>
+        <p className="text-[11px] text-slate-500">
+          Payment reference:{' '}
+          <span className="font-semibold break-all text-slate-700">
+            {invoice.number}
+          </span>
         </p>
       </div>
     </div>
@@ -145,7 +196,7 @@ function InfoItem({ label, value }: { label: string; value: string }) {
 
 function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
   return (
-    <div className="ml-auto w-full space-y-1 sm:w-72">
+    <div className="w-full space-y-1 sm:ml-auto sm:w-72 sm:shrink-0">
       <div className="flex justify-between text-slate-600">
         <span>Subtotal</span>
         <span>{formatCurrency(invoice.subtotal)}</span>
@@ -178,7 +229,8 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
           <div key={idx} className="space-y-0.5">
             <div className="flex justify-between gap-2">
               <span>
-                Paid via {paymentMethodLabel(payment.method)}
+                Paid on {formatPaidDate(payment.paidAt, invoice.date)} via{' '}
+                {paymentMethodLabel(payment.method)}
                 {payment.referenceNo ? ` (Ref: ${payment.referenceNo})` : ''}
               </span>
               <span>{formatCurrency(payment.amount)}</span>
@@ -205,7 +257,11 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
         )}
       </div>
 
-      <div className="flex justify-between border-t border-slate-300 pt-1.5 font-bold text-slate-900">
+      <div
+        className={`flex justify-between border-t border-slate-300 pt-1.5 font-bold ${
+          invoice.amountDue > 0 ? 'text-amber-700' : 'text-slate-900'
+        }`}
+      >
         <span>Amount Due</span>
         <span>{formatCurrency(invoice.amountDue)}</span>
       </div>

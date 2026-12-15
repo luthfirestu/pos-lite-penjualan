@@ -35,6 +35,23 @@ describe('application access', () => {
     expect(screen.getAllByText('Users').length).toBeGreaterThan(0);
   });
 
+  it('lands superusers on the dashboard, with reports merged into it', () => {
+    window.localStorage.setItem(
+      'pos-lite-session',
+      JSON.stringify({
+        userId: 'admin',
+        username: 'admin',
+        displayName: 'Admin',
+        role: 'superuser',
+      })
+    );
+
+    render(<App />);
+    expect(screen.getAllByText('Dashboard').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Selamat (pagi|siang|sore|malam), Admin/)).toBeInTheDocument();
+    expect(screen.queryByText('Reports')).not.toBeInTheDocument();
+  });
+
   it('hides account management from sales users', () => {
     window.localStorage.setItem(
       'pos-lite-session',
@@ -49,5 +66,7 @@ describe('application access', () => {
     render(<App />);
     expect(screen.getByText('Budi')).toBeInTheDocument();
     expect(screen.queryByText('Users')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Reports').length).toBeGreaterThan(0);
   });
 });

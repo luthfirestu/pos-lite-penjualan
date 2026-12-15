@@ -1,9 +1,19 @@
 import type { PaymentMethod, TransactionRecord } from '../db/schema';
+import {
+  getAmountDue,
+  getAmountPaid,
+  getPaymentState,
+  paymentStateLabel,
+  type PaymentState,
+} from './payment';
 
 /** Identitas toko yang tampil di kepala invoice (layar & PDF). */
 export const INVOICE_COMPANY = {
   name: 'POS Lite Penjualan',
   logoUrl: '/logo-ny.jpg',
+  qrisImageUrl: '/qris-ny.jpg',
+  qrisInstruction:
+    'Scan the QRIS code with any e-wallet or mobile banking app to pay.',
   footerNote: 'Thank you for your purchase!',
 };
 
@@ -25,13 +35,17 @@ export interface InvoicePayment {
   tenderedAmount?: number;
   changeAmount?: number;
   referenceNo?: string;
+  paidAt?: string;
+  confirmedBy?: string;
 }
 
 export interface InvoiceData {
   number: string;
   date: Date;
   salesName: string;
-  status: 'paid' | 'refunded';
+  customerName?: string;
+  status: PaymentState;
+  statusLabel: string;
   lines: InvoiceLine[];
   /** Jumlah kotor semua baris (sebelum diskon apa pun). */
   subtotal: number;
@@ -41,6 +55,7 @@ export interface InvoiceData {
   total: number;
   payments: InvoicePayment[];
   totalChange: number;
+  amountPaid: number;
   refundedAmount: number;
   amountDue: number;
   note?: string;
@@ -107,18 +122,19 @@ export function buildInvoiceData(
     0
   );
   const orderDiscount = Math.max(0, trx.discountTotal - productDiscount);
-  const paidTotal = trx.payments.reduce((sum, p) => sum + p.amount, 0);
   const totalChange = trx.payments.reduce(
     (sum, p) => sum + (p.changeAmount ?? 0),
     0
   );
-  const isRefunded = trx.status === 'refunded';
+  const status = getPaymentState(trx);
 
   return {
     number: trx.receiptNo,
     date: new Date(trx.createdAt),
     salesName: salesName ?? trx.salesName ?? '-',
-    status: isRefunded ? 'refunded' : 'paid',
+    customerName: trx.customerName?.trim() || undefined,
+    status,
+    statusLabel: paymentStateLabel(status),
     lines,
     subtotal,
     productDiscount,
@@ -128,9 +144,24 @@ export function buildInvoiceData(
     payments: trx.payments.map((p) => ({ ...p })),
     totalChange,
     refundedAmount: trx.refundedAmount ?? 0,
-    amountDue: Math.max(0, trx.total - paidTotal),
+    amountPaid: getAmountPaid(trx),
+    amountDue: getAmountDue(trx),
     note: trx.note?.trim() || undefined,
   };
+}
+
+/** Kotak pembayaran QRIS hanya tampil selama invoice masih ada sisa tagihan. */
+export function showsQrisPayment(invoice: InvoiceData): boolean {
+  return invoice.amountDue > 0;
+}
+
+export function formatPaidDate(iso: string | undefined, fallback: Date): string {
+  const date = iso ? new Date(iso) : fallback;
+  return date.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 export function invoiceFileName(invoice: InvoiceData): string {

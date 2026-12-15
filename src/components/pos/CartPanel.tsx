@@ -8,6 +8,7 @@ import {
   ShoppingCart,
   Tag,
   StickyNote,
+  User,
   FolderOpen,
   Gift,
   Search,
@@ -89,12 +90,14 @@ export function CartPanel({
     items,
     orderDiscountAmount,
     orderNote,
+    customerName,
     activeTicketLabel,
     updateQty,
     setItemDiscount,
     removeItem,
     setOrderDiscount,
     setOrderNote,
+    setCustomerName,
     clearCart,
     saveAsOpenTicket,
   } = usePosStore();
@@ -586,6 +589,18 @@ export function CartPanel({
 
       {/* Discount, Note & Summary */}
       <div className="space-y-2.5 border-t border-slate-200 bg-slate-50/60 p-4">
+        <label className="flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
+          <User className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          <input
+            type="text"
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+            placeholder="Customer name..."
+            aria-label="Customer name"
+            maxLength={80}
+            className="w-full min-w-0 bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none"
+          />
+        </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
             <Tag className="h-3.5 w-3.5 shrink-0 text-emerald-600" />

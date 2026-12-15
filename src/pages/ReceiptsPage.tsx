@@ -9,6 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Calendar,
+  Wallet,
+  Filter,
+  XCircle,
 } from 'lucide-react';
 import {
   db,
@@ -25,6 +28,16 @@ import {
   useSalesOptions,
 } from '../components/SalesFilter';
 import { InvoiceActions, InvoiceView } from '../components/InvoiceView';
+import { RegisterPaymentForm } from '../components/RegisterPaymentForm';
+import {
+  getAmountDue,
+  getAmountPaid,
+  getPaymentState,
+  paymentStateBadgeClass,
+  paymentStateLabel,
+} from '../services/payment';
+
+type PaymentFilter = 'all' | 'due' | 'paid' | 'refunded';
 
 const PAGE_SIZE = 10;
 
@@ -74,6 +87,8 @@ export function ReceiptsPage() {
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [selectedSalesId, setSelectedSalesId] = useState<string>(ALL_SALES);
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
+  const [registeringId, setRegisteringId] = useState<string | null>(null);
   const session = useAuthStore((state) => state.session);
   const canSeeAllSales = isSuperuser(session);
 
@@ -110,13 +125,24 @@ export function ReceiptsPage() {
       const matchesMonth =
         selectedMonth === 'all' || getMonthYearKey(t.createdAt) === selectedMonth;
       if (!matchesMonth) return false;
+      if (paymentFilter !== 'all') {
+        const state = getPaymentState(t);
+        const group =
+          state === 'paid'
+            ? 'paid'
+            : state === 'refunded' || state === 'cancelled'
+              ? 'refunded'
+              : 'due';
+        if (group !== paymentFilter) return false;
+      }
       if (!q) return true;
       return (
         t.receiptNo.toLowerCase().includes(q) ||
+        (t.customerName ?? '').toLowerCase().includes(q) ||
         t.items.some((i) => i.productName.toLowerCase().includes(q))
       );
     });
-  }, [transactions, searchReceipt, selectedMonth]);
+  }, [transactions, searchReceipt, selectedMonth, paymentFilter]);
 
   const groupedByMonth = useMemo(() => {
     const groupsMap = new Map<string, TransactionRecord[]>();
@@ -138,7 +164,7 @@ export function ReceiptsPage() {
 
   useEffect(() => {
     setPageByMonth({});
-  }, [searchReceipt, selectedMonth, selectedSalesId]);
+  }, [searchReceipt, selectedMonth, selectedSalesId, paymentFilter]);
 
   const getPageForMonth = (monthKey: string, totalItems: number): number => {
     const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
@@ -167,6 +193,7 @@ export function ReceiptsPage() {
           'Receipt No.': trx.receiptNo,
           'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
           Sales: salesNameOf(trx),
+          Customer: trx.customerName ?? '',
           'Items Purchased': formatPurchasedItemsSummary(trx),
           'Total Qty': totalQty,
           Payment: trx.payments.map((p) => p.method.toUpperCase()).join(', '),
@@ -174,7 +201,9 @@ export function ReceiptsPage() {
           Discount: trx.discountTotal,
           Tax: trx.taxAmount,
           Total: trx.total,
-          Status: trx.status === 'refunded' ? 'Refunded' : 'Completed',
+          'Amount Paid': getAmountPaid(trx),
+          'Amount Due': getAmountDue(trx),
+          Status: paymentStateLabel(getPaymentState(trx)),
           Note: trx.note ?? '',
         };
       });
@@ -189,7 +218,8 @@ export function ReceiptsPage() {
             'Receipt No.': trx.receiptNo,
             'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
             Sales: salesNameOf(trx),
-            Status: trx.status === 'refunded' ? 'Refunded' : 'Completed',
+            Customer: trx.customerName ?? '',
+            Status: paymentStateLabel(getPaymentState(trx)),
             'Item Name': item.productName,
             Variant: item.variantName ?? '-',
             Qty: item.qty,
@@ -208,6 +238,7 @@ export function ReceiptsPage() {
             { header: 'Receipt No.', width: 22 },
             { header: 'Date & Time', width: 22 },
             { header: 'Sales', width: 18 },
+            { header: 'Customer', width: 22 },
             { header: 'Items Purchased', width: 45 },
             { header: 'Total Qty', width: 12 },
             { header: 'Payment', width: 14 },
@@ -215,7 +246,9 @@ export function ReceiptsPage() {
             { header: 'Discount', width: 14 },
             { header: 'Tax', width: 12 },
             { header: 'Total', width: 16 },
-            { header: 'Status', width: 14 },
+            { header: 'Amount Paid', width: 16 },
+            { header: 'Amount Due', width: 16 },
+            { header: 'Status', width: 16 },
             { header: 'Note', width: 24 },
           ],
           rows: receiptsRows,
@@ -226,6 +259,7 @@ export function ReceiptsPage() {
             { header: 'Receipt No.', width: 22 },
             { header: 'Date & Time', width: 22 },
             { header: 'Sales', width: 18 },
+            { header: 'Customer', width: 22 },
             { header: 'Status', width: 14 },
             { header: 'Item Name', width: 28 },
             { header: 'Variant', width: 18 },
@@ -261,7 +295,7 @@ export function ReceiptsPage() {
           const refundedTrx: TransactionRecord = {
             ...trx,
             status: 'refunded',
-            refundedAmount: trx.total,
+            refundedAmount: getAmountPaid(trx),
             updatedAt: now,
             syncStatus: 'pending',
           };
@@ -314,7 +348,7 @@ export function ReceiptsPage() {
         setSelectedTrx({
           ...trx,
           status: 'refunded',
-          refundedAmount: trx.total,
+          refundedAmount: getAmountPaid(trx),
         });
       }
     } finally {
@@ -339,6 +373,21 @@ export function ReceiptsPage() {
             />
           )}
           <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+            <Filter className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <select
+              value={paymentFilter}
+              onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter)}
+              aria-label="Filter by payment status"
+              className="bg-transparent font-medium text-slate-800 focus:outline-none"
+            >
+              <option value="all">All Status</option>
+              <option value="due">Not Paid / Partial</option>
+              <option value="paid">Paid</option>
+              <option value="refunded">Refunded / Cancelled</option>
+            </select>
+          </label>
+
+          <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
             <Calendar className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
             <select
               value={selectedMonth}
@@ -361,7 +410,7 @@ export function ReceiptsPage() {
               type="text"
               value={searchReceipt}
               onChange={(e) => setSearchReceipt(e.target.value)}
-              placeholder="Search receipt no. or item..."
+              placeholder="Search receipt no., customer or item..."
               className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs focus:border-emerald-500 focus:outline-none"
             />
           </div>
@@ -395,6 +444,10 @@ export function ReceiptsPage() {
             const monthTotalAmount = items
               .filter((t) => t.status !== 'refunded')
               .reduce((sum, t) => sum + t.total, 0);
+            const monthDueAmount = items.reduce(
+              (sum, t) => sum + getAmountDue(t),
+              0
+            );
 
             return (
               <section
@@ -412,9 +465,16 @@ export function ReceiptsPage() {
                       {items.length} {items.length === 1 ? 'trx' : 'trx'}
                     </span>
                   </div>
-                  <p className="text-xs font-semibold text-emerald-700">
-                    Net: {formatCurrency(monthTotalAmount)}
-                  </p>
+                  <div className="flex items-center gap-3 text-xs font-semibold">
+                    {monthDueAmount > 0 && (
+                      <p className="text-amber-700">
+                        Unpaid: {formatCurrency(monthDueAmount)}
+                      </p>
+                    )}
+                    <p className="text-emerald-700">
+                      Net: {formatCurrency(monthTotalAmount)}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -426,6 +486,7 @@ export function ReceiptsPage() {
                         {canSeeAllSales && (
                           <th className="px-4 py-2.5">Sales</th>
                         )}
+                        <th className="px-4 py-2.5">Customer</th>
                         <th className="px-4 py-2.5">Purchased Items</th>
                         <th className="px-4 py-2.5">Payment</th>
                         <th className="px-4 py-2.5">Total</th>
@@ -463,6 +524,11 @@ export function ReceiptsPage() {
                                 {salesNameOf(trx)}
                               </td>
                             )}
+                            <td className="px-4 py-3 text-slate-700">
+                              {trx.customerName || (
+                                <span className="text-slate-400">-</span>
+                              )}
+                            </td>
                             <td className="max-w-xs px-4 py-3 text-slate-700">
                               <p className="line-clamp-2 font-medium text-slate-800">
                                 {formatPurchasedItemsSummary(trx)}
@@ -472,23 +538,28 @@ export function ReceiptsPage() {
                               </span>
                             </td>
                             <td className="px-4 py-3 uppercase text-slate-600">
-                              {trx.payments.map((p) => p.method).join(', ')}
+                              {trx.payments.length > 0
+                                ? Array.from(
+                                    new Set(trx.payments.map((p) => p.method))
+                                  ).join(', ')
+                                : '-'}
                             </td>
                             <td className="px-4 py-3 font-bold text-emerald-700">
                               {formatCurrency(trx.total)}
                             </td>
                             <td className="px-4 py-3">
                               <span
-                                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                                  trx.status === 'refunded'
-                                    ? 'bg-rose-100 text-rose-700'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}
+                                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${paymentStateBadgeClass(
+                                  getPaymentState(trx)
+                                )}`}
                               >
-                                {trx.status === 'refunded'
-                                  ? 'Refunded'
-                                  : 'Completed'}
+                                {paymentStateLabel(getPaymentState(trx))}
                               </span>
+                              {getAmountDue(trx) > 0 && (
+                                <p className="mt-1 text-[11px] whitespace-nowrap text-amber-700">
+                                  Due {formatCurrency(getAmountDue(trx))}
+                                </p>
+                              )}
                             </td>
                           </tr>
                         );
@@ -582,11 +653,34 @@ export function ReceiptsPage() {
             </div>
 
             <div className="space-y-2 border-t border-slate-200 px-5 py-3">
+              {registeringId === selectedTrx.id ? (
+                <RegisterPaymentForm
+                  trx={selectedTrx}
+                  confirmedBy={session?.displayName}
+                  onRegistered={(updated) => {
+                    setSelectedTrx(updated);
+                    setRegisteringId(null);
+                  }}
+                  onCancel={() => setRegisteringId(null)}
+                />
+              ) : (
+                getAmountDue(selectedTrx) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setRegisteringId(selectedTrx.id)}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                  >
+                    <Wallet className="h-3.5 w-3.5" />
+                    <span>Register Payment</span>
+                  </button>
+                )
+              )}
               <InvoiceActions
                 trx={selectedTrx}
                 salesName={salesNameOf(selectedTrx)}
               />
-              {selectedTrx.status !== 'refunded' && (
+              {selectedTrx.status !== 'refunded' &&
+                registeringId !== selectedTrx.id && (
                 <button
                   type="button"
                   disabled={refundingId === selectedTrx.id}
@@ -596,11 +690,17 @@ export function ReceiptsPage() {
                   }}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  {getAmountPaid(selectedTrx) > 0 ? (
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5" />
+                  )}
                   <span>
                     {refundingId === selectedTrx.id
-                      ? 'Processing Refund...'
-                      : 'Refund'}
+                      ? 'Processing...'
+                      : getAmountPaid(selectedTrx) > 0
+                        ? 'Refund'
+                        : 'Cancel Invoice'}
                   </span>
                 </button>
               )}

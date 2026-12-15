@@ -11,6 +11,7 @@ import {
   Wifi,
   WifiOff,
   Users,
+  LayoutDashboard,
 } from 'lucide-react';
 import { db } from './db/schema';
 import { seedDatabase } from './db/seed';
@@ -21,6 +22,7 @@ import { ItemsPage } from './pages/ItemsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { LoginPage } from './pages/LoginPage';
 import { UsersPage } from './pages/UsersPage';
+import { DashboardPage } from './pages/DashboardPage';
 import {
   isSuperuser,
   login,
@@ -34,18 +36,30 @@ import { usePosStore } from './stores/posStore';
 import { IS_STAGING } from './config/appEnv';
 import { StagingBanner } from './components/StagingBanner';
 
-type NavTab = 'pos' | 'transactions' | 'products' | 'reports' | 'users';
+type NavTab =
+  | 'dashboard'
+  | 'pos'
+  | 'transactions'
+  | 'products'
+  | 'reports'
+  | 'users';
 
+/**
+ * Superuser mendarat di Dashboard; laporan detail ada di dalam Dashboard
+ * (tab "Laporan Detail"), jadi menu Reports hanya untuk sales.
+ */
 const NAV_ITEMS: {
   id: NavTab;
   label: string;
   icon: typeof ShoppingBag;
   superuserOnly?: boolean;
+  salesOnly?: boolean;
 }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, superuserOnly: true },
   { id: 'pos', label: 'Sales', icon: ShoppingBag },
   { id: 'transactions', label: 'Receipts', icon: Receipt },
   { id: 'products', label: 'Items', icon: Package },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'reports', label: 'Reports', icon: BarChart3, salesOnly: true },
   { id: 'users', label: 'Users', icon: Users, superuserOnly: true },
 ];
 
@@ -95,10 +109,20 @@ function PosApp({
   session: AuthSession;
   onLogout: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<NavTab>('pos');
+  const [selectedTab, setActiveTab] = useState<NavTab>(() =>
+    isSuperuser(session) ? 'dashboard' : 'pos'
+  );
   const setSession = useAuthStore((state) => state.setSession);
   const canManage = isSuperuser(session);
-  const navItems = NAV_ITEMS.filter((item) => !item.superuserOnly || canManage);
+  const navItems = NAV_ITEMS.filter((item) =>
+    canManage ? !item.salesOnly : !item.superuserOnly
+  );
+  // Role bisa berubah lewat sync: tab yang tidak tersedia lagi jatuh ke tab utama.
+  const activeTab: NavTab = navItems.some((item) => item.id === selectedTab)
+    ? selectedTab
+    : canManage
+      ? 'dashboard'
+      : 'pos';
 
   // Akun bisa dinonaktifkan / diubah role-nya oleh superuser (mungkin dari
   // perangkat lain lewat sync): cek ulang sesi setiap tabel users berubah.
@@ -134,9 +158,7 @@ function PosApp({
     };
   }, [usersVersion, session, onLogout, setSession]);
 
-  useEffect(() => {
-    if (activeTab === 'users' && !canManage) setActiveTab('pos');
-  }, [activeTab, canManage]);
+
   const [syncing, setSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(false);
 
@@ -291,10 +313,13 @@ function PosApp({
       </header>
 
       <main className="min-h-0 flex-1 overflow-auto p-4">
+        {activeTab === 'dashboard' && canManage && (
+          <DashboardPage onNavigate={setActiveTab} />
+        )}
         {activeTab === 'pos' && <PosPage />}
         {activeTab === 'transactions' && <ReceiptsPage />}
         {activeTab === 'products' && <ItemsPage />}
-        {activeTab === 'reports' && <ReportsPage />}
+        {activeTab === 'reports' && !canManage && <ReportsPage />}
         {activeTab === 'users' && canManage && <UsersPage />}
       </main>
 

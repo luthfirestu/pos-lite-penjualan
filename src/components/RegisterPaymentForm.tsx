@@ -1,0 +1,152 @@
+import { useState } from 'react';
+import { Banknote, CheckCircle2, QrCode } from 'lucide-react';
+import type { TransactionRecord } from '../db/schema';
+import { formatCurrency } from '../services/invoice';
+import { getAmountDue, registerPayment } from '../services/payment';
+
+type RegisterMethod = 'cash' | 'qris';
+
+interface RegisterPaymentFormProps {
+  trx: TransactionRecord;
+  confirmedBy?: string;
+  onRegistered: (updated: TransactionRecord) => void;
+  onCancel: () => void;
+}
+
+/**
+ * Konfirmasi pembayaran oleh sales untuk invoice yang belum lunas
+ * (mirip tombol "Register Payment" di Odoo). Mendukung pembayaran sebagian.
+ */
+export function RegisterPaymentForm({
+  trx,
+  confirmedBy,
+  onRegistered,
+  onCancel,
+}: RegisterPaymentFormProps) {
+  const amountDue = getAmountDue(trx);
+  const [method, setMethod] = useState<RegisterMethod>('qris');
+  const [amount, setAmount] = useState(String(amountDue));
+  const [referenceNo, setReferenceNo] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const numericAmount = Number(amount) || 0;
+
+  const handleSubmit = async () => {
+    if (submitting) return;
+    setError(null);
+    if (numericAmount <= 0) {
+      setError('Enter a payment amount.');
+      return;
+    }
+    if (numericAmount > amountDue) {
+      setError(`Amount cannot exceed the amount due (${formatCurrency(amountDue)}).`);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const updated = await registerPayment(trx.id, {
+        method,
+        amount: numericAmount,
+        referenceNo,
+        confirmedBy,
+      });
+      onRegistered(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to register payment.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const methodButton = (value: RegisterMethod, label: string, Icon: typeof QrCode) => (
+    <button
+      type="button"
+      onClick={() => setMethod(value)}
+      aria-pressed={method === value}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+        method === value
+          ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+      }`}
+    >
+      <Icon className="h-3.5 w-3.5" />
+      <span>{label}</span>
+    </button>
+  );
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-white p-3 text-xs">
+      <div className="flex items-center justify-between">
+        <p className="font-bold text-slate-900">Register Payment</p>
+        <p className="text-slate-500">
+          Amount Due:{' '}
+          <span className="font-semibold text-amber-700">
+            {formatCurrency(amountDue)}
+          </span>
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        {methodButton('qris', 'QRIS', QrCode)}
+        {methodButton('cash', 'Cash', Banknote)}
+      </div>
+
+      <label className="block">
+        <span className="font-medium text-slate-600">Amount</span>
+        <input
+          type="number"
+          min={1}
+          max={amountDue}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          aria-label="Payment amount"
+          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none"
+        />
+      </label>
+      {numericAmount > 0 && numericAmount < amountDue && (
+        <p className="text-[11px] text-sky-700">
+          Partial payment — remaining {formatCurrency(amountDue - numericAmount)}{' '}
+          stays due.
+        </p>
+      )}
+
+      <label className="block">
+        <span className="font-medium text-slate-600">Reference No (optional)</span>
+        <input
+          type="text"
+          value={referenceNo}
+          onChange={(e) => setReferenceNo(e.target.value)}
+          placeholder="Approval / trace code..."
+          aria-label="Payment reference"
+          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+        />
+      </label>
+
+      {error && (
+        <p className="rounded-lg bg-rose-50 px-3 py-2 font-medium text-rose-600">
+          {error}
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="flex-1 rounded-lg border border-slate-200 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => void handleSubmit()}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          <span>{submitting ? 'Saving...' : 'Confirm Payment'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -49,16 +49,34 @@ describe('invoice data', () => {
     expect(invoice.salesName).toBe('Budi');
     expect(invoice.lines[0].description).toBe('Coffee (Large)');
     expect(invoiceFileName(invoice)).toBe('Invoice-TRX-260101-0001.pdf');
+    expect(invoice.customerName).toBeUndefined();
+    expect(buildInvoiceData({ ...trx, customerName: '  Siti  ' }).customerName).toBe(
+      'Siti'
+    );
   });
 
   it('builds a PDF document', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     const doc = await buildInvoicePdf(
-      buildInvoiceData({ ...trx, status: 'refunded', refundedAmount: 18500 })
+      buildInvoiceData({
+        ...trx,
+        customerName: 'Siti Aminah',
+        status: 'refunded',
+        refundedAmount: 18500,
+      })
     );
     const output = doc.output();
     expect(output.startsWith('%PDF')).toBe(true);
     expect(output).toContain('TRX-260101-0001');
+    expect(output).toContain('Siti Aminah');
+    expect(output).toContain('REFUNDED');
+    expect(output).not.toContain('QRIS Payment');
+
+    const unpaidPdf = (
+      await buildInvoicePdf(buildInvoiceData({ ...trx, payments: [] }))
+    ).output();
+    expect(unpaidPdf).toContain('NOT PAID');
+    expect(unpaidPdf).toContain('QRIS Payment');
     vi.unstubAllGlobals();
   });
 });

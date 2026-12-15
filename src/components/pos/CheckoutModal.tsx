@@ -7,10 +7,14 @@ import {
   CheckCircle2,
   Plus,
   Trash2,
+  Clock,
+  FileText,
 } from 'lucide-react';
 import type { PaymentEntry, PaymentMethod } from '../../db/schema';
 import { calculateCartTotals, usePosStore } from '../../stores/posStore';
 import { InvoiceActions, InvoiceView } from '../InvoiceView';
+import { INVOICE_COMPANY } from '../../services/invoice';
+import { getAmountDue } from '../../services/payment';
 
 type CheckoutMethod = Extract<PaymentMethod, 'cash' | 'qris'>;
 
@@ -21,7 +25,7 @@ interface CheckoutModalProps {
   qrisImageUrl?: string;
 }
 
-const DEFAULT_QRIS_IMAGE_URL = '/qris-ny.jpg';
+const DEFAULT_QRIS_IMAGE_URL = INVOICE_COMPANY.qrisImageUrl;
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -97,7 +101,7 @@ export function CheckoutModal({
     [totals.total]
   );
 
-  const [mode, setMode] = useState<'single' | 'split'>('single');
+  const [mode, setMode] = useState<'single' | 'split' | 'later'>('single');
   const [selectedMethod, setSelectedMethod] = useState<CheckoutMethod>('cash');
   const [cashTendered, setCashTendered] = useState<string>('');
   const [referenceNo, setReferenceNo] = useState<string>('');
@@ -138,18 +142,28 @@ export function CheckoutModal({
 
   if (lastCompletedTransaction) {
     const trx = lastCompletedTransaction;
+    const isUnpaid = getAmountDue(trx) > 0;
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
         <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-slate-50 shadow-xl">
           <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-3">
-            <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" />
+            {isUnpaid ? (
+              <FileText className="h-8 w-8 shrink-0 text-amber-600" />
+            ) : (
+              <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" />
+            )}
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Payment Completed
+                {isUnpaid ? 'Invoice Created (Not Paid)' : 'Payment Completed'}
               </h3>
               <p className="text-xs text-slate-500">
                 Receipt No: <span className="font-semibold">{trx.receiptNo}</span>
               </p>
+              {isUnpaid && (
+                <p className="text-[11px] text-amber-700">
+                  Confirm the payment later from the Receipts page (Register Payment).
+                </p>
+              )}
             </div>
           </div>
 
@@ -210,7 +224,9 @@ export function CheckoutModal({
 
     let finalPayments: PaymentEntry[] = [];
 
-    if (mode === 'single') {
+    if (mode === 'later') {
+      finalPayments = [];
+    } else if (mode === 'single') {
       if (selectedMethod === 'cash') {
         if (numericCash < totals.total) {
           setErrorMsg('Cash tendered is less than total amount.');
@@ -311,7 +327,7 @@ export function CheckoutModal({
         </div>
 
         {/* Single / Split Mode Switcher */}
-        <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setMode('single')}
@@ -335,9 +351,34 @@ export function CheckoutModal({
             <Split className="h-3.5 w-3.5" />
             <span>Split Payment</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setMode('later')}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 transition ${
+              mode === 'later'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>Pay Later</span>
+          </button>
         </div>
 
-        {mode === 'single' ? (
+        {mode === 'later' ? (
+          <div className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
+            <p className="font-semibold">Create invoice as Not Paid</p>
+            <p className="text-amber-800">
+              The invoice (with the QRIS code) can be downloaded and sent to the
+              customer. Once the customer pays, confirm it from the Receipts page
+              using <span className="font-semibold">Register Payment</span>.
+            </p>
+            <div className="flex justify-between border-t border-amber-200 pt-2 font-semibold">
+              <span>Amount Due</span>
+              <span>{formatCurrency(totals.total)}</span>
+            </div>
+          </div>
+        ) : mode === 'single' ? (
           <div className="mt-4 space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -492,7 +533,11 @@ export function CheckoutModal({
             onClick={() => void handleConfirmPayment()}
             className="flex-1 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
           >
-            {isSubmitting ? 'Processing...' : 'Confirm Payment'}
+            {isSubmitting
+              ? 'Processing...'
+              : mode === 'later'
+                ? 'Create Invoice'
+                : 'Confirm Payment'}
           </button>
         </div>
       </div>

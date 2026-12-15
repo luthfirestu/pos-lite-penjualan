@@ -58,7 +58,7 @@ describe('receipt management', () => {
     const user = userEvent.setup();
     render(<ReceiptsPage />);
 
-    const search = screen.getByPlaceholderText('Search receipt no. or item...');
+    const search = screen.getByPlaceholderText('Search receipt no., customer or item...');
     await user.type(search, 'coffee');
     expect(await screen.findByText('TRX-260101-0001')).toBeInTheDocument();
     await user.clear(search);
@@ -111,5 +111,27 @@ describe('receipt management', () => {
     expect(screen.getByText('Subtotal').parentElement).toHaveTextContent(
       'Rp 20.000'
     );
+  });
+
+  it('confirms payment for an unpaid invoice', async () => {
+    await db.transactions.put({ ...transaction, payments: [] });
+    const user = userEvent.setup();
+    render(<ReceiptsPage />);
+
+    await user.click(await screen.findByText('TRX-260101-0001'));
+    expect(screen.getByText('QRIS Payment')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel Invoice' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Register Payment' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Payment' }));
+
+    await waitFor(async () => {
+      const saved = await db.transactions.get('trx-1');
+      expect(saved?.payments).toMatchObject([{ method: 'qris', amount: 20000 }]);
+    });
+    expect(screen.queryByText('QRIS Payment')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Register Payment' })
+    ).not.toBeInTheDocument();
   });
 });

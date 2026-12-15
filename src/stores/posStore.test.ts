@@ -23,6 +23,7 @@ function resetStore() {
     items: [],
     orderDiscountAmount: 0,
     orderNote: '',
+    customerName: '',
     activeTicketId: null,
     activeTicketLabel: '',
     lastCompletedTransaction: null,
@@ -59,6 +60,7 @@ describe('POS cart and checkout logic', () => {
       },
     });
     usePosStore.getState().addToCart(product, undefined, undefined, 1, 5000);
+    usePosStore.getState().setCustomerName('  Siti  ');
     const trx = await usePosStore
       .getState()
       .checkout({ payments: [{ method: 'cash', amount: 5000 }] });
@@ -66,8 +68,10 @@ describe('POS cart and checkout logic', () => {
     expect(trx).toMatchObject({
       salesId: 'usr-budi',
       salesName: 'Budi',
+      customerName: 'Siti',
       total: 5000,
     });
+    expect(usePosStore.getState().customerName).toBe('');
     expect(trx.receiptNo).toMatch(/^TRX-\d{6}-BUDI-0001$/);
   });
 

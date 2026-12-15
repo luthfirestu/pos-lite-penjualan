@@ -161,6 +161,8 @@ export interface OpenTicket {
   customerId?: string;
   salesId?: string;
   salesName?: string;
+  /** Nama pelanggan yang diketik kasir (opsional, tanpa harus terdaftar). */
+  customerName?: string;
   items: CartItem[];
   discountAmount: number;
   note?: string;
@@ -176,6 +178,10 @@ export interface PaymentEntry {
   tenderedAmount?: number;
   changeAmount?: number;
   referenceNo?: string;
+  /** Waktu pembayaran dicatat (checkout atau "Register Payment"). */
+  paidAt?: string;
+  /** Nama sales yang mengonfirmasi pembayaran. */
+  confirmedBy?: string;
 }
 
 export interface TransactionRecord {
@@ -186,6 +192,8 @@ export interface TransactionRecord {
   /** Id akun sales yang membuat transaksi. Kosong = transaksi lama (sebelum ada role). */
   salesId?: string;
   salesName?: string;
+  /** Nama pelanggan yang diketik kasir (opsional, tanpa harus terdaftar). */
+  customerName?: string;
   items: CartItem[];
   subtotal: number;
   discountTotal: number;

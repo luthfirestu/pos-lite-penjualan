@@ -3,6 +3,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, Download, Users } from 'lucide-react';
 import { db, type Product, type TransactionRecord } from '../db/schema';
 import { useAuthStore } from '../stores/authStore';
+import {
+  getAmountDue,
+  getPaymentState,
+  paymentStateLabel,
+} from '../services/payment';
 import { filterBySalesScope, isSuperuser } from '../auth/session';
 import {
   ALL_SALES,
@@ -11,6 +16,19 @@ import {
   useSalesNameOf,
   useSalesOptions,
 } from '../components/SalesFilter';
+import { inRange, type DateRange } from '../services/dashboardAnalytics';
+
+export interface ReportsPageProps {
+  /**
+   * Dipakai saat laporan ditanam di Dashboard superuser: periode & filter
+   * sales dikendalikan dari luar, judul dan pilihan sales disembunyikan.
+   */
+  embedded?: {
+    range: DateRange;
+    salesId: string;
+    periodLabel: string;
+  };
+}
 
 const EMPTY_PRODUCTS: Product[] = [];
 const EMPTY_TRANSACTIONS: TransactionRecord[] = [];
@@ -49,9 +67,12 @@ function formatCompactIdr(value: number): string {
   return String(Math.round(value));
 }
 
-export function ReportsPage() {
+export function ReportsPage({ embedded }: ReportsPageProps = {}) {
   const [exporting, setExporting] = useState(false);
-  const [selectedSalesId, setSelectedSalesId] = useState<string>(ALL_SALES);
+  const [ownSalesId, setSelectedSalesId] = useState<string>(ALL_SALES);
+  const selectedSalesId = embedded?.salesId ?? ownSalesId;
+  const rangeFrom = embedded?.range.from.getTime();
+  const rangeTo = embedded?.range.to.getTime();
   const session = useAuthStore((state) => state.session);
   const canSeeAllSales = isSuperuser(session);
 
@@ -68,13 +89,17 @@ export function ReportsPage() {
     canSeeAllSales ? scopedTransactions : EMPTY_TRANSACTIONS
   );
 
-  const transactions = useMemo(
-    () =>
+  const transactions = useMemo(() => {
+    let result =
       canSeeAllSales && selectedSalesId !== ALL_SALES
         ? scopedTransactions.filter((t) => salesIdOf(t) === selectedSalesId)
-        : scopedTransactions,
-    [canSeeAllSales, scopedTransactions, selectedSalesId]
-  );
+        : scopedTransactions;
+    if (rangeFrom !== undefined && rangeTo !== undefined) {
+      const range = { from: new Date(rangeFrom), to: new Date(rangeTo) };
+      result = result.filter((t) => inRange(t.createdAt, range));
+    }
+    return result;
+  }, [canSeeAllSales, scopedTransactions, selectedSalesId, rangeFrom, rangeTo]);
 
   const products = useLiveQuery(() => db.products.toArray(), []) ?? EMPTY_PRODUCTS;
 
@@ -84,6 +109,8 @@ export function ReportsPage() {
     let totalRefund = 0;
     let netSales = 0;
     let grossProfit = 0;
+    let totalUnpaid = 0;
+    let unpaidCount = 0;
 
     const productNameById = new Map(
       products.map((product) => [product.id, product.name])
@@ -137,6 +164,12 @@ export function ReportsPage() {
       netSales += trx.total;
       grossProfit += Math.max(0, trx.total - trx.totalCost);
 
+      const due = getAmountDue(trx);
+      if (due > 0) {
+        totalUnpaid += due;
+        unpaidCount += 1;
+      }
+
       for (const p of trx.payments) {
         byPayment.set(p.method, (byPayment.get(p.method) ?? 0) + p.amount);
       }
@@ -189,6 +222,8 @@ export function ReportsPage() {
       totalRefund,
       netSales,
       grossProfit,
+      totalUnpaid,
+      unpaidCount,
       totalBonusQty,
       paymentRows: Array.from(byPayment.entries()),
       productRows: Array.from(byProduct.values()).sort(
@@ -221,6 +256,7 @@ export function ReportsPage() {
         { Metric: 'Discounts', Amount: -summary.totalDiscount },
         { Metric: 'Refunds', Amount: -summary.totalRefund },
         { Metric: 'Net Sales', Amount: summary.netSales },
+        { Metric: 'Unpaid (Amount Due)', Amount: summary.totalUnpaid },
         { Metric: 'Gross Profit (Est.)', Amount: summary.grossProfit },
         { Metric: 'Bonus Items', Amount: summary.totalBonusQty },
       ];
@@ -229,12 +265,13 @@ export function ReportsPage() {
         'Receipt No.': t.receiptNo,
         'Date & Time': new Date(t.createdAt).toLocaleString('id-ID'),
         Sales: salesNameOf(t),
-        Status: t.status === 'refunded' ? 'Refunded' : 'Completed',
+        Status: paymentStateLabel(getPaymentState(t)),
         Subtotal: t.subtotal,
         Discount: t.discountTotal,
         Tax: t.taxAmount,
         Total: t.total,
         'Payment Method': t.payments.map((p) => p.method.toUpperCase()).join(' + '),
+        'Amount Due': getAmountDue(t),
       }));
 
       const productSalesRows = summary.productRows.map((row) => ({
@@ -255,7 +292,11 @@ export function ReportsPage() {
         Refunds: row.refunds,
       }));
 
-      const dateStamp = new Date().toISOString().slice(0, 10);
+      const toStamp = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const dateStamp = embedded
+        ? `${toStamp(embedded.range.from)}_${toStamp(new Date(embedded.range.to.getTime() - 1))}`
+        : new Date().toISOString().slice(0, 10);
       const workbook = buildExcelWorkbook([
         {
           name: 'Summary',
@@ -277,6 +318,7 @@ export function ReportsPage() {
             { header: 'Tax', width: 12 },
             { header: 'Total', width: 16 },
             { header: 'Payment Method', width: 18 },
+            { header: 'Amount Due', width: 16 },
           ],
           rows: transactionRows,
         },
@@ -324,17 +366,24 @@ export function ReportsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className={embedded ? 'space-y-5' : 'mx-auto max-w-6xl space-y-5'}>
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-2">
-          <BarChart3 className="h-5 w-5 text-emerald-600" />
-          <h1 className="text-lg font-bold text-slate-900">
-            Sales &amp; Gross Profit Report
-          </h1>
-        </div>
+        {embedded ? (
+          <p className="text-xs text-slate-500">
+            Laporan penjualan &amp; laba kotor · {embedded.periodLabel} ·{' '}
+            {transactions.length} transaksi
+          </p>
+        ) : (
+          <div className="flex items-center gap-2">
+            <BarChart3 className="h-5 w-5 text-emerald-600" />
+            <h1 className="text-lg font-bold text-slate-900">
+              Sales &amp; Gross Profit Report
+            </h1>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {canSeeAllSales && (
+          {canSeeAllSales && !embedded && (
             <SalesFilterSelect
               value={selectedSalesId}
               onChange={setSelectedSalesId}
@@ -354,7 +403,7 @@ export function ReportsPage() {
       </div>
 
       {/* Summary Metrics */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-xs text-slate-500">Gross Sales</p>
           <p className="mt-1 text-base font-bold text-slate-900">
@@ -380,6 +429,15 @@ export function ReportsPage() {
           <p className="text-xs font-medium text-emerald-800">Net Sales</p>
           <p className="mt-1 text-base font-bold text-emerald-900">
             {formatCurrency(summary.netSales)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+          <p className="text-xs font-medium text-amber-800">
+            Unpaid ({summary.unpaidCount})
+          </p>
+          <p className="mt-1 text-base font-bold text-amber-700">
+            {formatCurrency(summary.totalUnpaid)}
           </p>
         </div>
 

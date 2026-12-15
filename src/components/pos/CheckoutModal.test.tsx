@@ -25,6 +25,7 @@ function resetStore() {
     items: [],
     orderDiscountAmount: 0,
     orderNote: '',
+    customerName: '',
     activeTicketId: null,
     activeTicketLabel: '',
     lastCompletedTransaction: null,
@@ -61,7 +62,13 @@ describe('checkout payment flows', () => {
     await screen.findByText('Payment Completed');
     const transaction = await db.transactions.toCollection().first();
     expect(transaction?.payments).toEqual([
-      { method: 'cash', amount: 10000, tenderedAmount: 12000, changeAmount: 2000 },
+      {
+        method: 'cash',
+        amount: 10000,
+        tenderedAmount: 12000,
+        changeAmount: 2000,
+        paidAt: transaction?.createdAt,
+      },
     ]);
     expect(usePosStore.getState().items).toHaveLength(0);
   });
@@ -92,5 +99,18 @@ describe('checkout payment flows', () => {
       { method: 'cash', amount: 4000 },
       { method: 'qris', amount: 6000 },
     ]);
+  });
+
+  it('creates an unpaid invoice with Pay Later', async () => {
+    const user = userEvent.setup();
+    render(<CheckoutModal isOpen onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Pay Later' }));
+    await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
+
+    await screen.findByText('Invoice Created (Not Paid)');
+    const transaction = await waitFor(() => db.transactions.toCollection().first());
+    expect(transaction?.payments).toEqual([]);
+    expect(screen.getByText('QRIS Payment')).toBeInTheDocument();
+    expect(screen.getAllByText('Not Paid').length).toBeGreaterThan(0);
   });
 });
