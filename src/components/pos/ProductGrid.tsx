@@ -89,6 +89,12 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
     null
   );
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  const [priceRequest, setPriceRequest] = useState<{
+    product: Product;
+    variant?: ProductVariant;
+  } | null>(null);
+  const [priceDraft, setPriceDraft] = useState('');
+  const [priceError, setPriceError] = useState('');
   const editingIdsRef = useRef<Set<string>>(new Set());
 
   const categories = useLiveQuery(async () => {
@@ -125,6 +131,14 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
     return map;
   }, [cartItems]);
 
+  const lastPriceByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of cartItems) {
+      if (!item.isBonus) map.set(item.productId, item.unitPrice);
+    }
+    return map;
+  }, [cartItems]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (products ?? []).filter((product) => {
@@ -155,6 +169,46 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
     });
   }, [filteredProducts, cartQtyByProduct]);
 
+  // Harga ditentukan sales saat jualan: setiap item baru masuk keranjang
+  // lewat input harga ini, bukan dari harga di master Items.
+  const requestAddWithPrice = (product: Product, variant?: ProductVariant) => {
+    const latestCart = usePosStore.getState().items;
+    const lastLine = [...latestCart]
+      .reverse()
+      .find(
+        (i) =>
+          i.productId === product.id &&
+          !i.isBonus &&
+          (i.variantId ?? '') === (variant?.id ?? '')
+      );
+    setPriceDraft(lastLine ? String(lastLine.unitPrice) : '');
+    setPriceError('');
+    setPriceRequest({ product, variant });
+  };
+
+  const closePriceModal = () => {
+    setPriceRequest(null);
+    setPriceDraft('');
+    setPriceError('');
+  };
+
+  const handleConfirmPrice = () => {
+    if (!priceRequest) return;
+    const price = Number(priceDraft);
+    if (!priceDraft || Number.isNaN(price) || price <= 0) {
+      setPriceError('Harga wajib diisi dan lebih dari 0.');
+      return;
+    }
+    addToCart(
+      priceRequest.product,
+      priceRequest.variant,
+      undefined,
+      undefined,
+      price
+    );
+    closePriceModal();
+  };
+
   const handleProductClick = (product: Product) => {
     if (product.trackStock && product.stock <= 0) {
       return;
@@ -165,7 +219,7 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
       return;
     }
 
-    addToCart(product);
+    requestAddWithPrice(product);
   };
 
   const applyDirectQty = (product: Product, rawTarget: number) => {
@@ -188,18 +242,9 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
     }
 
     if (matchingLines.length === 0) {
-      addToCart(product);
-      const afterAdd = usePosStore.getState().items;
-      const createdLine = [...afterAdd]
-        .reverse()
-        .find((i) => i.productId === product.id);
-      if (createdLine && createdLine.qty !== targetQty) {
-        const delta =
-          soldBy === 'weight'
-            ? roundToThreeDecimals(targetQty - createdLine.qty)
-            : Math.round(targetQty - createdLine.qty);
-        updateQty(createdLine.lineId, delta);
-      }
+      setQtyDrafts((prev) => ({ ...prev, [product.id]: '0' }));
+      handleProductClick(product);
+      return;
     } else {
       const targetLine = matchingLines[matchingLines.length - 1];
       const delta =
@@ -256,22 +301,13 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
     const soldBy: SoldBy = product.soldBy ?? 'each';
     const step = soldBy === 'weight' ? 0.5 : 1;
     const latestCart = usePosStore.getState().items;
-    const existingLine = latestCart.find((i) => i.productId === product.id);
+    const existingLine = [...latestCart]
+      .reverse()
+      .find((i) => i.productId === product.id && !i.isBonus);
     if (existingLine) {
       updateQty(existingLine.lineId, step);
     } else {
-      addToCart(product);
-      const afterAdd = usePosStore.getState().items;
-      const createdLine = [...afterAdd]
-        .reverse()
-        .find((i) => i.productId === product.id);
-      if (createdLine && createdLine.qty !== step) {
-        const delta =
-          soldBy === 'weight'
-            ? roundToThreeDecimals(step - createdLine.qty)
-            : Math.round(step - createdLine.qty);
-        updateQty(createdLine.lineId, delta);
-      }
+      requestAddWithPrice(product);
     }
   };
 
@@ -301,8 +337,8 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
   };
 
   const handleSelectVariant = (product: Product, variant?: ProductVariant) => {
-    addToCart(product, variant);
     setVariantModalProduct(null);
+    requestAddWithPrice(product, variant);
   };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -442,7 +478,9 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
                 <div className="mt-2.5 space-y-2 border-t border-slate-200/70 pt-2">
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span className="text-xs font-bold text-emerald-700">
-                      {formatCurrency(product.price)}
+                      {lastPriceByProduct.has(product.id)
+                        ? formatCurrency(lastPriceByProduct.get(product.id) ?? 0)
+                        : ''}
                     </span>
 
                     {outOfStock ? (
@@ -548,14 +586,9 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
                 className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm hover:border-emerald-500 hover:bg-emerald-50/50"
               >
                 <span className="font-medium text-slate-800">Standard</span>
-                <span className="font-semibold text-emerald-700">
-                  {formatCurrency(variantModalProduct.price)}
-                </span>
               </button>
 
               {variantModalProduct.variants.map((variant) => {
-                const finalPrice =
-                  variantModalProduct.price + variant.priceDelta;
                 return (
                   <button
                     key={variant.id}
@@ -568,14 +601,92 @@ export function ProductGrid({ selectedCategoryId = 'all' }: ProductGridProps) {
                     <span className="font-medium text-slate-800">
                       {variant.name}
                     </span>
-                    <span className="font-semibold text-emerald-700">
-                      {formatCurrency(finalPrice)}
-                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Price Entry Modal: harga ditentukan saat jualan */}
+      {priceRequest && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleConfirmPrice();
+            }}
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-lg"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-base font-semibold text-slate-900">
+                  Harga Jual
+                </h4>
+                <p className="text-xs text-slate-500">
+                  {priceRequest.product.name}
+                  {priceRequest.variant ? ` • ${priceRequest.variant.name}` : ''}
+                  {(priceRequest.product.soldBy ?? 'each') === 'weight'
+                    ? ' (per unit berat)'
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closePriceModal}
+                aria-label="Batal"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <label className="mt-4 block">
+              <span className="mb-1.5 block text-xs font-medium text-slate-600">
+                Harga per item (Rp)
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoFocus
+                aria-label="Harga jual"
+                value={
+                  priceDraft ? Number(priceDraft).toLocaleString('id-ID') : ''
+                }
+                onChange={(e) => {
+                  const digits = e.target.value
+                    .replace(/[^0-9]/g, '')
+                    .replace(/^0+(?=\d)/, '');
+                  setPriceDraft(digits);
+                  setPriceError('');
+                }}
+                placeholder="0"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-lg font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
+              />
+            </label>
+            {priceError && (
+              <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600">
+                {priceError}
+              </p>
+            )}
+
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={closePriceModal}
+                className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              >
+                Tambah
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { db, type Category, type OpenTicket } from '../db/schema';
 import { usePosStore } from '../stores/posStore';
+import { useAuthStore } from '../stores/authStore';
 import { ProductGrid } from '../components/pos/ProductGrid';
 import { CartPanel } from '../components/pos/CartPanel';
 import { CheckoutModal } from '../components/pos/CheckoutModal';
@@ -30,6 +31,7 @@ export function PosPage() {
     deleteOpenTicket,
   } = usePosStore();
 
+  const currentUserId = useAuthStore((state) => state.session?.userId);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -58,8 +60,13 @@ export function PosPage() {
   const openTickets =
     useLiveQuery(async () => {
       const list = await db.openTickets.orderBy('createdAt').reverse().toArray();
-      return list.filter((ticket) => !ticket.isDeleted);
-    }, []) ?? [];
+      // Tiket open bersifat pribadi: tiap akun hanya melihat tiketnya sendiri.
+      return list.filter(
+        (ticket) =>
+          !ticket.isDeleted &&
+          (ticket.salesId ?? 'admin') === (currentUserId ?? 'admin')
+      );
+    }, [currentUserId]) ?? [];
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, Category>();

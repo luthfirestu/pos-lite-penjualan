@@ -28,9 +28,11 @@ const ENTITY_TO_TABLE: Record<SyncEntity, string> = {
   openTickets: 'open_tickets',
   modifiers: 'modifiers',
   discounts: 'discounts',
+  users: 'pos_users',
 };
 
 const PULLED_ENTITIES: SyncEntity[] = [
+  'users',
   'categories',
   'products',
   'transactions',
@@ -82,6 +84,8 @@ function getLocalTable(entity: SyncEntity): Table<SyncableRecord, string> {
       return db.modifiers as unknown as Table<SyncableRecord, string>;
     case 'discounts':
       return db.discounts as unknown as Table<SyncableRecord, string>;
+    case 'users':
+      return db.users as unknown as Table<SyncableRecord, string>;
   }
 }
 
@@ -160,6 +164,8 @@ function buildRemoteRow(
         receipt_no: String(payloadObj.receiptNo ?? ''),
         shift_id: payloadObj.shiftId ? String(payloadObj.shiftId) : null,
         customer_id: payloadObj.customerId ? String(payloadObj.customerId) : null,
+        sales_id: payloadObj.salesId ? String(payloadObj.salesId) : null,
+        sales_name: payloadObj.salesName ? String(payloadObj.salesName) : null,
         subtotal: Number(payloadObj.subtotal ?? 0),
         discount_total: Number(payloadObj.discountTotal ?? 0),
         tax_amount: Number(payloadObj.taxAmount ?? 0),
@@ -212,6 +218,7 @@ function buildRemoteRow(
       return {
         id: entityId,
         label: String(payloadObj.label ?? 'Tiket'),
+        sales_id: payloadObj.salesId ? String(payloadObj.salesId) : null,
         discount_amount: Number(payloadObj.discountAmount ?? 0),
         note: payloadObj.note ? String(payloadObj.note) : null,
         created_at: String(payloadObj.createdAt ?? updatedAt),
@@ -234,6 +241,17 @@ function buildRemoteRow(
         name: String(payloadObj.name ?? ''),
         value_type: String(payloadObj.valueType ?? 'percent'),
         value: Number(payloadObj.value ?? 0),
+        updated_at: updatedAt,
+        is_deleted: isDeleted,
+        payload: fullRecord,
+      };
+    case 'users':
+      return {
+        id: entityId,
+        username: String(payloadObj.username ?? ''),
+        display_name: String(payloadObj.displayName ?? payloadObj.username ?? ''),
+        role: String(payloadObj.role ?? 'sales'),
+        is_active: Boolean(payloadObj.isActive ?? true) && !isDeleted,
         updated_at: updatedAt,
         is_deleted: isDeleted,
         payload: fullRecord,

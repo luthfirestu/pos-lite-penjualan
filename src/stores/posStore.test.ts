@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, type Product } from '../db/schema';
 import { calculateCartTotals, usePosStore } from './posStore';
+import { useAuthStore } from './authStore';
 
 const product: Product = {
   id: 'coffee',
@@ -33,6 +34,41 @@ describe('POS cart and checkout logic', () => {
     await db.delete();
     await db.open();
     resetStore();
+    useAuthStore.setState({ session: null });
+  });
+
+  it('uses the price entered at sale time and splits lines by price', () => {
+    const add = usePosStore.getState().addToCart;
+    add(product, undefined, undefined, undefined, 15000);
+    add(product, undefined, undefined, undefined, 15000);
+    add(product, undefined, undefined, undefined, 12000);
+
+    const items = usePosStore.getState().items;
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ unitPrice: 15000, qty: 2 });
+    expect(items[1]).toMatchObject({ unitPrice: 12000, qty: 1 });
+  });
+
+  it('stamps the logged-in sales on transactions and numbers receipts per sales', async () => {
+    useAuthStore.setState({
+      session: {
+        userId: 'usr-budi',
+        username: 'budi',
+        displayName: 'Budi',
+        role: 'sales',
+      },
+    });
+    usePosStore.getState().addToCart(product, undefined, undefined, 1, 5000);
+    const trx = await usePosStore
+      .getState()
+      .checkout({ payments: [{ method: 'cash', amount: 5000 }] });
+
+    expect(trx).toMatchObject({
+      salesId: 'usr-budi',
+      salesName: 'Budi',
+      total: 5000,
+    });
+    expect(trx.receiptNo).toMatch(/^TRX-\d{6}-BUDI-0001$/);
   });
 
   it('adds product variants and modifiers as distinct cart lines', () => {

@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { LOCAL_DB_NAME } from '../config/appEnv';
 
 export type SyncStatus = 'pending' | 'synced' | 'error';
 
@@ -11,6 +12,22 @@ export type ShiftStatus = 'open' | 'closed';
 export type CashMovementType = 'pay_in' | 'pay_out';
 
 export type SoldBy = 'each' | 'weight';
+
+export type UserRole = 'superuser' | 'sales';
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  passwordHash: string;
+  passwordSalt: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  isDeleted?: boolean;
+  syncStatus: SyncStatus;
+}
 
 export type PosShape = 'square' | 'rounded' | 'circle' | 'pill';
 
@@ -142,6 +159,8 @@ export interface OpenTicket {
   id: string;
   label: string;
   customerId?: string;
+  salesId?: string;
+  salesName?: string;
   items: CartItem[];
   discountAmount: number;
   note?: string;
@@ -164,6 +183,9 @@ export interface TransactionRecord {
   receiptNo: string;
   shiftId?: string;
   customerId?: string;
+  /** Id akun sales yang membuat transaksi. Kosong = transaksi lama (sebelum ada role). */
+  salesId?: string;
+  salesName?: string;
   items: CartItem[];
   subtotal: number;
   discountTotal: number;
@@ -188,7 +210,8 @@ export type SyncEntity =
   | 'openTickets'
   | 'transactions'
   | 'modifiers'
-  | 'discounts';
+  | 'discounts'
+  | 'users';
 
 export type SyncAction = 'upsert' | 'delete';
 
@@ -213,10 +236,11 @@ export class PosDatabase extends Dexie {
   transactions!: Table<TransactionRecord, string>;
   modifiers!: Table<ModifierGroup, string>;
   discounts!: Table<DiscountPreset, string>;
+  users!: Table<UserAccount, string>;
   syncQueue!: Table<SyncQueueItem, number>;
 
   constructor() {
-    super('LoyverseStylePosDb');
+    super(LOCAL_DB_NAME);
 
     this.version(1).stores({
       categories: 'id, name, sortOrder, updatedAt, syncStatus',
@@ -240,6 +264,13 @@ export class PosDatabase extends Dexie {
       modifiers: 'id, name, updatedAt, syncStatus',
       discounts: 'id, name, updatedAt, syncStatus',
       syncQueue: '++id, entity, entityId, action, status, createdAt, updatedAt',
+    });
+
+    this.version(3).stores({
+      transactions:
+        'id, receiptNo, shiftId, customerId, salesId, status, createdAt, updatedAt, syncStatus',
+      openTickets: 'id, label, salesId, createdAt, updatedAt, syncStatus',
+      users: 'id, username, role, updatedAt, syncStatus',
     });
   }
 }

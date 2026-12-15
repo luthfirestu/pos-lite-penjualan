@@ -9,6 +9,8 @@ import {
   type ProductVariant,
   type TransactionRecord,
 } from '../db/schema';
+import { receiptCodeFor } from '../auth/session';
+import { getCurrentSession } from './authStore';
 
 interface CheckoutInput {
   payments: PaymentEntry[];
@@ -30,7 +32,8 @@ interface PosState {
     product: Product,
     variant?: ProductVariant,
     modifier?: ModifierOption,
-    customQty?: number
+    customQty?: number,
+    unitPrice?: number
   ) => void;
   updateQty: (lineId: string, delta: number) => void;
   setItemQty: (lineId: string, qty: number) => void;
@@ -58,15 +61,22 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${randomPart}`;
 }
 
-function formatShortDatePrefix(date = new Date()): string {
+function formatShortDatePrefix(date = new Date(), salesCode?: string): string {
   const y = date.getFullYear().toString().slice(-2);
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
-  return `TRX-${y}${m}${d}-`;
+  return salesCode ? `TRX-${y}${m}${d}-${salesCode}-` : `TRX-${y}${m}${d}-`;
 }
 
-export async function generateDailyReceiptNo(date = new Date()): Promise<string> {
-  const prefix = formatShortDatePrefix(date);
+/**
+ * Nomor struk harian. Jika salesCode diisi, nomor urut dihitung per sales
+ * (mis. TRX-261215-BUDI-0001) supaya tidak bentrok antar perangkat sales.
+ */
+export async function generateDailyReceiptNo(
+  date = new Date(),
+  salesCode?: string
+): Promise<string> {
+  const prefix = formatShortDatePrefix(date, salesCode);
   const existingTransactions = await db.transactions.toArray();
 
   let maxSeq = 0;
@@ -142,13 +152,17 @@ export const usePosStore = create<PosState>((set, get) => ({
   activeTicketLabel: '',
   lastCompletedTransaction: null,
 
-  addToCart: (product, variant, modifier, customQty) => {
+  addToCart: (product, variant, modifier, customQty, customUnitPrice) => {
     const unitPrice =
-      product.price + (variant?.priceDelta ?? 0) + (modifier?.price ?? 0);
+      customUnitPrice !== undefined && Number.isFinite(customUnitPrice)
+        ? Math.max(0, customUnitPrice)
+        : product.price + (variant?.priceDelta ?? 0) + (modifier?.price ?? 0);
+    // Harga ikut jadi bagian lineId: item sama dengan harga berbeda = baris terpisah.
     const lineId = [
       product.id,
       variant?.id ?? 'base',
       modifier?.id ?? 'nomod',
+      `p${unitPrice}`,
     ].join('__');
     const isWeight = (product.soldBy ?? 'each') === 'weight';
     const rawQty = customQty !== undefined && customQty > 0 ? customQty : 1;
@@ -282,6 +296,7 @@ export const usePosStore = create<PosState>((set, get) => ({
 
     const now = new Date().toISOString();
     const ticketId = activeTicketId ?? generateId('tkt');
+    const session = getCurrentSession();
     const label =
       customLabel?.trim() ||
       activeTicketLabel.trim() ||
@@ -290,6 +305,8 @@ export const usePosStore = create<PosState>((set, get) => ({
     const ticket: OpenTicket = {
       id: ticketId,
       label,
+      salesId: session?.userId,
+      salesName: session?.displayName,
       items,
       discountAmount: orderDiscountAmount,
       note: orderNote || undefined,
@@ -355,6 +372,7 @@ export const usePosStore = create<PosState>((set, get) => ({
     const checkoutDate = new Date();
     const now = checkoutDate.toISOString();
     const transactionId = generateId('trx');
+    const session = getCurrentSession();
 
     const qtyByProduct = new Map<string, number>();
     for (const item of items) {
@@ -370,13 +388,18 @@ export const usePosStore = create<PosState>((set, get) => ({
       'rw',
       [db.transactions, db.products, db.openTickets, db.syncQueue],
       async () => {
-        const receiptNo = await generateDailyReceiptNo(checkoutDate);
+        const receiptNo = await generateDailyReceiptNo(
+          checkoutDate,
+          session ? receiptCodeFor(session) : undefined
+        );
 
         transactionRecord = {
           id: transactionId,
           receiptNo,
           shiftId,
           customerId,
+          salesId: session?.userId,
+          salesName: session?.displayName,
           items,
           subtotal: totals.subtotal,
           discountTotal: totals.discountTotal,

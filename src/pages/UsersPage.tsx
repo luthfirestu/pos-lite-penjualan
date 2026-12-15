@@ -1,0 +1,435 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  KeyRound,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react';
+import { db, type UserAccount, type UserRole } from '../db/schema';
+import {
+  BUILTIN_ADMIN_SESSION,
+  generateSalt,
+  hashPassword,
+  normalizeUsername,
+} from '../auth/session';
+import { useAuthStore } from '../stores/authStore';
+
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,20}$/;
+const MIN_PASSWORD_LENGTH = 4;
+
+function generateUserId(): string {
+  const randomPart =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `usr-${Date.now()}-${randomPart}`;
+}
+
+async function saveUser(user: UserAccount, action: 'upsert' | 'delete' = 'upsert') {
+  await db.transaction('rw', db.users, db.syncQueue, async () => {
+    await db.users.put(user);
+    await db.syncQueue.add({
+      entity: 'users',
+      entityId: user.id,
+      action,
+      payload: user,
+      status: 'pending',
+      updatedAt: user.updatedAt,
+      createdAt: user.updatedAt,
+    });
+  });
+}
+
+interface FormState {
+  mode: 'create' | 'edit' | 'password';
+  user?: UserAccount;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  isActive: boolean;
+  password: string;
+}
+
+const EMPTY_FORM: FormState = {
+  mode: 'create',
+  username: '',
+  displayName: '',
+  role: 'sales',
+  isActive: true,
+  password: '',
+};
+
+export function UsersPage() {
+  const currentUserId = useAuthStore((state) => state.session?.userId);
+  const [form, setForm] = useState<FormState | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const users =
+    useLiveQuery(async () => {
+      const list = await db.users.toArray();
+      return list.filter((u) => !u.isDeleted);
+    }, []) ?? [];
+
+  const sortedUsers = useMemo(
+    () =>
+      [...users].sort((a, b) =>
+        a.role === b.role
+          ? a.username.localeCompare(b.username)
+          : a.role === 'superuser'
+            ? -1
+            : 1
+      ),
+    [users]
+  );
+
+  const hasAdminAccount = users.some(
+    (u) => u.username === BUILTIN_ADMIN_SESSION.username
+  );
+
+  const openForm = (next: FormState) => {
+    setError('');
+    setForm(next);
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!form || saving) return;
+    setError('');
+
+    const username = normalizeUsername(form.username);
+    const displayName = form.displayName.trim() || username;
+    const now = new Date().toISOString();
+
+    if (form.mode === 'create') {
+      if (!USERNAME_PATTERN.test(username)) {
+        setError(
+          'Username 3–20 karakter: huruf kecil, angka, titik, strip, atau underscore.'
+        );
+        return;
+      }
+      const taken = users.some((u) => u.username === username);
+      if (taken) {
+        setError('Username sudah dipakai.');
+        return;
+      }
+    }
+
+    if (form.mode !== 'edit' && form.password.length < MIN_PASSWORD_LENGTH) {
+      setError(`Password minimal ${MIN_PASSWORD_LENGTH} karakter.`);
+      return;
+    }
+
+    if (form.user && form.user.id === currentUserId) {
+      if (form.mode === 'edit' && (!form.isActive || form.role !== 'superuser')) {
+        setError('Tidak bisa menonaktifkan atau menurunkan role akun sendiri.');
+        return;
+      }
+    }
+
+    setSaving(true);
+    try {
+      if (form.mode === 'create') {
+        const salt = generateSalt();
+        await saveUser({
+          id: generateUserId(),
+          username,
+          displayName,
+          role: form.role,
+          passwordSalt: salt,
+          passwordHash: await hashPassword(form.password, salt),
+          isActive: form.isActive,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'pending',
+        });
+      } else if (form.user && form.mode === 'edit') {
+        await saveUser({
+          ...form.user,
+          displayName,
+          role: form.role,
+          isActive: form.isActive,
+          updatedAt: now,
+          syncStatus: 'pending',
+        });
+      } else if (form.user && form.mode === 'password') {
+        const salt = generateSalt();
+        await saveUser({
+          ...form.user,
+          passwordSalt: salt,
+          passwordHash: await hashPassword(form.password, salt),
+          updatedAt: now,
+          syncStatus: 'pending',
+        });
+      }
+      setForm(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (user: UserAccount) => {
+    if (user.id === currentUserId) {
+      window.alert('Tidak bisa menghapus akun yang sedang dipakai.');
+      return;
+    }
+    if (
+      !window.confirm(
+        `Hapus akun "${user.displayName}"? Riwayat penjualannya tetap tersimpan.`
+      )
+    ) {
+      return;
+    }
+    const now = new Date().toISOString();
+    await saveUser(
+      { ...user, isDeleted: true, isActive: false, updatedAt: now, syncStatus: 'pending' },
+      'delete'
+    );
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-4 pb-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2">
+          <Users className="h-5 w-5 text-emerald-600" />
+          <h1 className="text-lg font-bold text-slate-900">Akun Pengguna</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => openForm({ ...EMPTY_FORM })}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+        >
+          <Plus className="h-4 w-4" />
+          Tambah Akun
+        </button>
+      </div>
+
+      {!hasAdminAccount && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Akun bawaan <b>admin / 123</b> masih aktif. Untuk mengganti passwordnya,
+          buat akun superuser dengan username <b>admin</b> — akun bawaan otomatis
+          tidak berlaku lagi.
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        {sortedUsers.length === 0 ? (
+          <p className="px-4 py-10 text-center text-xs text-slate-400">
+            Belum ada akun. Tambahkan akun untuk tiap sales.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {sortedUsers.map((user) => (
+              <li
+                key={user.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                      user.role === 'superuser'
+                        ? 'bg-violet-100 text-violet-700'
+                        : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    {user.role === 'superuser' ? (
+                      <ShieldCheck className="h-4 w-4" />
+                    ) : (
+                      <UserRound className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {user.displayName}
+                      {user.id === currentUserId && (
+                        <span className="ml-1.5 text-[11px] font-normal text-slate-400">
+                          (Anda)
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      @{user.username} •{' '}
+                      {user.role === 'superuser' ? 'Superuser' : 'Sales'}
+                      {!user.isActive && (
+                        <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                          Nonaktif
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openForm({
+                        mode: 'edit',
+                        user,
+                        username: user.username,
+                        displayName: user.displayName,
+                        role: user.role,
+                        isActive: user.isActive,
+                        password: '',
+                      })
+                    }
+                    title="Ubah"
+                    aria-label={`Ubah ${user.username}`}
+                    className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openForm({
+                        mode: 'password',
+                        user,
+                        username: user.username,
+                        displayName: user.displayName,
+                        role: user.role,
+                        isActive: user.isActive,
+                        password: '',
+                      })
+                    }
+                    title="Reset password"
+                    aria-label={`Reset password ${user.username}`}
+                    className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(user)}
+                    title="Hapus"
+                    aria-label={`Hapus ${user.username}`}
+                    className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {form && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form
+            onSubmit={(e) => void handleSubmit(e)}
+            className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-lg"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                {form.mode === 'create'
+                  ? 'Tambah Akun'
+                  : form.mode === 'edit'
+                    ? `Ubah @${form.username}`
+                    : `Reset Password @${form.username}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setForm(null)}
+                aria-label="Tutup"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {form.mode === 'create' && (
+              <label className="block text-xs font-medium text-slate-700">
+                Username
+                <input
+                  type="text"
+                  autoFocus
+                  autoCapitalize="none"
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                  placeholder="mis. budi"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </label>
+            )}
+
+            {form.mode !== 'password' && (
+              <>
+                <label className="block text-xs font-medium text-slate-700">
+                  Nama tampilan
+                  <input
+                    type="text"
+                    value={form.displayName}
+                    onChange={(e) =>
+                      setForm({ ...form, displayName: e.target.value })
+                    }
+                    placeholder="mis. Budi Santoso"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="block text-xs font-medium text-slate-700">
+                  Role
+                  <select
+                    value={form.role}
+                    onChange={(e) =>
+                      setForm({ ...form, role: e.target.value as UserRole })
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="sales">Sales — hanya lihat jualan sendiri</option>
+                    <option value="superuser">Superuser — lihat semua sales</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive}
+                    onChange={(e) =>
+                      setForm({ ...form, isActive: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                  Akun aktif (bisa login)
+                </label>
+              </>
+            )}
+
+            {form.mode !== 'edit' && (
+              <label className="block text-xs font-medium text-slate-700">
+                {form.mode === 'password' ? 'Password baru' : 'Password'}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+              </label>
+            )}
+
+            {error && (
+              <p role="alert" className="text-xs font-medium text-rose-600">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan'}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

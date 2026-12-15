@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { db, type TransactionRecord } from '../db/schema';
 import { ReportsPage } from './ReportsPage';
+import { useAuthStore } from '../stores/authStore';
 
 function makeTransaction(
   overrides: Partial<TransactionRecord>
@@ -39,6 +40,42 @@ describe('sales report aggregation', () => {
   beforeEach(async () => {
     await db.delete();
     await db.open();
+    useAuthStore.setState({ session: null });
+  });
+
+  it('shows sales only their own sales and gives superusers a per-sales breakdown', async () => {
+    await db.transactions.bulkAdd([
+      makeTransaction({ id: 'trx-budi', salesId: 'usr-budi', salesName: 'Budi', total: 180000 }),
+      makeTransaction({
+        id: 'trx-ani',
+        receiptNo: 'TRX-260101-ANI-0001',
+        salesId: 'usr-ani',
+        salesName: 'Ani',
+        total: 50000,
+      }),
+    ]);
+
+    useAuthStore.setState({
+      session: { userId: 'usr-budi', username: 'budi', displayName: 'Budi', role: 'sales' },
+    });
+    const { unmount } = render(<ReportsPage />);
+    await waitFor(() =>
+      expect(screen.getByText('Net Sales').parentElement).toHaveTextContent('180.000')
+    );
+    expect(screen.queryByText('Penjualan per Sales')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filter by sales')).not.toBeInTheDocument();
+    unmount();
+
+    useAuthStore.setState({
+      session: { userId: 'admin', username: 'admin', displayName: 'Admin', role: 'superuser' },
+    });
+    render(<ReportsPage />);
+    await waitFor(() =>
+      expect(screen.getAllByText('Net Sales')[0].parentElement).toHaveTextContent('230.000')
+    );
+    const breakdown = screen.getByText('Penjualan per Sales').closest('div')!.parentElement!;
+    expect(breakdown).toHaveTextContent('Budi');
+    expect(breakdown).toHaveTextContent('Ani');
   });
 
   it('counts completed sales and excludes refunded sales from net and product totals', async () => {

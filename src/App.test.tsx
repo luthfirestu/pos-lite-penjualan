@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { App } from './App';
+
+vi.mock('./sync/syncEngine', () => ({
+  runSync: vi.fn().mockResolvedValue({ pushed: 0, pulled: 0, failed: 0, skipped: true }),
+  startAutoSync: vi.fn(() => () => undefined),
+}));
 
 describe('application access', () => {
   beforeEach(() => {
@@ -27,5 +32,22 @@ describe('application access', () => {
 
     render(<App />);
     expect(screen.getAllByText('Sales').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Users').length).toBeGreaterThan(0);
+  });
+
+  it('hides account management from sales users', () => {
+    window.localStorage.setItem(
+      'pos-lite-session',
+      JSON.stringify({
+        userId: 'usr-budi',
+        username: 'budi',
+        displayName: 'Budi',
+        role: 'sales',
+      })
+    );
+
+    render(<App />);
+    expect(screen.getByText('Budi')).toBeInTheDocument();
+    expect(screen.queryByText('Users')).not.toBeInTheDocument();
   });
 });

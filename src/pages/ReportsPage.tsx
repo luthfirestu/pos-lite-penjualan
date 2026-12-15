@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, Download } from 'lucide-react';
+import { BarChart3, Download, Users } from 'lucide-react';
 import { db, type Product, type TransactionRecord } from '../db/schema';
+import { useAuthStore } from '../stores/authStore';
+import { filterBySalesScope, isSuperuser } from '../auth/session';
+import {
+  ALL_SALES,
+  SalesFilterSelect,
+  salesIdOf,
+  salesNameOf,
+  useSalesOptions,
+} from '../components/SalesFilter';
 
 const EMPTY_PRODUCTS: Product[] = [];
 const EMPTY_TRANSACTIONS: TransactionRecord[] = [];
@@ -42,12 +51,29 @@ function formatCompactIdr(value: number): string {
 
 export function ReportsPage() {
   const [exporting, setExporting] = useState(false);
+  const [selectedSalesId, setSelectedSalesId] = useState<string>(ALL_SALES);
+  const session = useAuthStore((state) => state.session);
+  const canSeeAllSales = isSuperuser(session);
 
-  const transactions =
+  const scopedTransactions =
     useLiveQuery(async () => {
       const all = await db.transactions.toArray();
-      return all.filter((t) => !t.isDeleted);
-    }, []) ?? EMPTY_TRANSACTIONS;
+      return filterBySalesScope(
+        all.filter((t) => !t.isDeleted),
+        session
+      );
+    }, [session]) ?? EMPTY_TRANSACTIONS;
+  const salesOptions = useSalesOptions(
+    canSeeAllSales ? scopedTransactions : EMPTY_TRANSACTIONS
+  );
+
+  const transactions = useMemo(
+    () =>
+      canSeeAllSales && selectedSalesId !== ALL_SALES
+        ? scopedTransactions.filter((t) => salesIdOf(t) === selectedSalesId)
+        : scopedTransactions,
+    [canSeeAllSales, scopedTransactions, selectedSalesId]
+  );
 
   const products = useLiveQuery(() => db.products.toArray(), []) ?? EMPTY_PRODUCTS;
 
@@ -71,12 +97,39 @@ export function ReportsPage() {
       { id: string; name: string; qty: number }
     >();
     let totalBonusQty = 0;
+    const bySales = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        trxCount: number;
+        netSales: number;
+        grossProfit: number;
+        refunds: number;
+      }
+    >();
 
     for (const trx of transactions) {
+      const salesId = salesIdOf(trx);
+      const salesRow = bySales.get(salesId) ?? {
+        id: salesId,
+        name: salesNameOf(trx),
+        trxCount: 0,
+        netSales: 0,
+        grossProfit: 0,
+        refunds: 0,
+      };
+      bySales.set(salesId, salesRow);
+
       if (trx.status === 'refunded') {
         totalRefund += trx.total;
+        salesRow.refunds += trx.total;
         continue;
       }
+
+      salesRow.trxCount += 1;
+      salesRow.netSales += trx.total;
+      salesRow.grossProfit += Math.max(0, trx.total - trx.totalCost);
 
       grossSales += trx.subtotal;
       totalDiscount += trx.discountTotal;
@@ -143,6 +196,9 @@ export function ReportsPage() {
       bonusRows: Array.from(bonusByProduct.values()).sort(
         (a, b) => b.qty - a.qty
       ),
+      salesRows: Array.from(bySales.values()).sort(
+        (a, b) => b.netSales - a.netSales
+      ),
     };
   }, [products, transactions]);
 
@@ -171,6 +227,7 @@ export function ReportsPage() {
       const transactionRows = transactions.map((t) => ({
         'Receipt No.': t.receiptNo,
         'Date & Time': new Date(t.createdAt).toLocaleString('id-ID'),
+        Sales: salesNameOf(t),
         Status: t.status === 'refunded' ? 'Refunded' : 'Completed',
         Subtotal: t.subtotal,
         Discount: t.discountTotal,
@@ -189,6 +246,14 @@ export function ReportsPage() {
         'Qty Given as Bonus': row.qty,
       }));
 
+      const salesSheetRows = summary.salesRows.map((row) => ({
+        Sales: row.name,
+        Transactions: row.trxCount,
+        'Net Sales': row.netSales,
+        'Gross Profit (Est.)': row.grossProfit,
+        Refunds: row.refunds,
+      }));
+
       const dateStamp = new Date().toISOString().slice(0, 10);
       const workbook = buildExcelWorkbook([
         {
@@ -204,6 +269,7 @@ export function ReportsPage() {
           columns: [
             { header: 'Receipt No.', width: 22 },
             { header: 'Date & Time', width: 22 },
+            { header: 'Sales', width: 18 },
             { header: 'Status', width: 14 },
             { header: 'Subtotal', width: 14 },
             { header: 'Discount', width: 14 },
@@ -230,6 +296,21 @@ export function ReportsPage() {
           ],
           rows: bonusProductRows,
         },
+        ...(canSeeAllSales
+          ? [
+              {
+                name: 'Sales by Salesperson',
+                columns: [
+                  { header: 'Sales', width: 24 },
+                  { header: 'Transactions', width: 14 },
+                  { header: 'Net Sales', width: 18 },
+                  { header: 'Gross Profit (Est.)', width: 20 },
+                  { header: 'Refunds', width: 16 },
+                ],
+                rows: salesSheetRows,
+              },
+            ]
+          : []),
       ]);
       await downloadExcelWorkbook(workbook, `sales-report-${dateStamp}.xlsx`);
     } catch (error) {
@@ -251,15 +332,24 @@ export function ReportsPage() {
           </h1>
         </div>
 
-        <button
-          type="button"
-          disabled={transactions.length === 0 || exporting}
-          onClick={handleExportExcel}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Download className="h-4 w-4" />
-          <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
-        </button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          {canSeeAllSales && (
+            <SalesFilterSelect
+              value={selectedSalesId}
+              onChange={setSelectedSalesId}
+              options={salesOptions}
+            />
+          )}
+          <button
+            type="button"
+            disabled={transactions.length === 0 || exporting}
+            onClick={handleExportExcel}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Download className="h-4 w-4" />
+            <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Summary Metrics */}
@@ -308,6 +398,60 @@ export function ReportsPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Penjualan per Sales (hanya superuser) */}
+        {canSeeAllSales && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-emerald-600" />
+              <h2 className="text-sm font-bold text-slate-900">
+                Penjualan per Sales
+              </h2>
+            </div>
+            {summary.salesRows.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                No data yet.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="px-3 py-2">Sales</th>
+                      <th className="px-3 py-2 text-right">Transaksi</th>
+                      <th className="px-3 py-2 text-right">Net Sales</th>
+                      <th className="px-3 py-2 text-right">Gross Profit</th>
+                      <th className="px-3 py-2 text-right">Refund</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {summary.salesRows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="px-3 py-2.5 font-semibold text-slate-800">
+                          {row.name}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-slate-700">
+                          {row.trxCount}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-bold text-emerald-700">
+                          {formatCurrency(row.netSales)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-sky-700">
+                          {formatCurrency(row.grossProfit)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-rose-600">
+                          {row.refunds > 0
+                            ? `-${formatCurrency(row.refunds)}`
+                            : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* By Payment Method */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <h2 className="text-sm font-bold text-slate-900">

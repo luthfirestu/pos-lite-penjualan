@@ -21,6 +21,7 @@ import {
   type SoldBy,
 } from '../../db/schema';
 import { calculateCartTotals, usePosStore } from '../../stores/posStore';
+import { useAuthStore } from '../../stores/authStore';
 
 interface CartPanelProps {
   discounts?: DiscountPreset[];
@@ -98,6 +99,7 @@ export function CartPanel({
     saveAsOpenTicket,
   } = usePosStore();
 
+  const currentUserId = useAuthStore((state) => state.session?.userId);
   const [selectedDiscountId, setSelectedDiscountId] = useState<string>('');
   const [itemDiscountIds, setItemDiscountIds] = useState<Record<string, string>>(
     {}
@@ -129,8 +131,12 @@ export function CartPanel({
   const openTicketsCount =
     useLiveQuery(async () => {
       const tickets = await db.openTickets.toArray();
-      return tickets.filter((ticket) => !ticket.isDeleted).length;
-    }, []) ?? 0;
+      return tickets.filter(
+        (ticket) =>
+          !ticket.isDeleted &&
+          (ticket.salesId ?? 'admin') === (currentUserId ?? 'admin')
+      ).length;
+    }, [currentUserId]) ?? 0;
 
   const productSoldByMap = useMemo(() => {
     const map = new Map<string, SoldBy>();

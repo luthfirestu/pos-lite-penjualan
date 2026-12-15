@@ -132,3 +132,53 @@ create index if not exists idx_products_category on public.products(category_id)
 create index if not exists idx_products_barcode on public.products(barcode);
 create index if not exists idx_transactions_shift on public.transactions(shift_id);
 create index if not exists idx_transactions_created_at on public.transactions(created_at);
+
+-- =====================================================================
+-- Role & akun sales
+-- Jalankan bagian ini di SQL Editor Supabase (aman dijalankan ulang).
+-- Catatan: akun & pemisahan data sales dikelola di aplikasi (bukan Supabase
+-- Auth). Hash password tersimpan di tabel ini dan bisa dibaca siapa pun yang
+-- memegang anon key aplikasi.
+-- =====================================================================
+
+create table if not exists public.pos_users (
+  id text primary key,
+  username text not null,
+  display_name text not null default '',
+  role text not null default 'sales' check (role in ('superuser', 'sales')),
+  is_active boolean not null default true,
+  is_deleted boolean not null default false,
+  updated_at timestamptz not null default now(),
+  payload jsonb not null default '{}'::jsonb
+);
+
+create index if not exists idx_pos_users_username on public.pos_users(username);
+
+alter table public.pos_users enable row level security;
+
+grant select, insert, update on public.pos_users to anon;
+
+drop policy if exists pos_app_users_anon_select on public.pos_users;
+create policy pos_app_users_anon_select
+  on public.pos_users for select to anon
+  using (true);
+
+drop policy if exists pos_app_users_anon_insert on public.pos_users;
+create policy pos_app_users_anon_insert
+  on public.pos_users for insert to anon
+  with check (true);
+
+drop policy if exists pos_app_users_anon_update on public.pos_users;
+create policy pos_app_users_anon_update
+  on public.pos_users for update to anon
+  using (true)
+  with check (true);
+
+alter table public.transactions
+  add column if not exists sales_id text,
+  add column if not exists sales_name text;
+
+alter table public.open_tickets
+  add column if not exists sales_id text;
+
+create index if not exists idx_transactions_sales on public.transactions(sales_id);

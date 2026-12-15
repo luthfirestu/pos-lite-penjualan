@@ -1,21 +1,39 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight } from 'lucide-react';
+import { runSync } from '../sync/syncEngine';
 
 interface LoginPageProps {
-  onLogin: (username: string, password: string) => boolean;
+  onLogin: (username: string, password: string) => Promise<boolean>;
 }
 
 export function LoginPage({ onLogin }: LoginPageProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  // Perangkat baru belum punya daftar akun: tarik dari server bila online.
+  useEffect(() => {
+    void runSync().catch(() => undefined);
+  }, []);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting) return;
     setError('');
+    setSubmitting(true);
 
-    if (!onLogin(username, password)) {
-      setError('Username atau password salah. Coba lagi.');
+    try {
+      if (await onLogin(username, password)) return;
+
+      // Akun mungkin baru dibuat superuser dan belum tersinkron ke perangkat ini.
+      const syncResult = await runSync().catch(() => null);
+      if (syncResult && !syncResult.skipped && (await onLogin(username, password))) {
+        return;
+      }
+      setError('Username atau password salah, atau akun nonaktif.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -36,7 +54,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-5">
           <div>
             <label
               htmlFor="username"
@@ -86,9 +104,10 @@ export function LoginPage({ onLogin }: LoginPageProps) {
 
           <button
             type="submit"
+            disabled={submitting}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-600/20"
           >
-            Masuk ke POS
+            {submitting ? 'Memeriksa...' : 'Masuk ke POS'}
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Network } from '@capacitor/network';
 import {
@@ -10,6 +10,7 @@ import {
   LogOut,
   Wifi,
   WifiOff,
+  Users,
 } from 'lucide-react';
 import { db } from './db/schema';
 import { seedDatabase } from './db/seed';
@@ -19,49 +20,123 @@ import { ReceiptsPage } from './pages/ReceiptsPage';
 import { ItemsPage } from './pages/ItemsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { LoginPage } from './pages/LoginPage';
-import { login, logout, readSession, type AuthSession } from './auth/session';
+import { UsersPage } from './pages/UsersPage';
+import {
+  isSuperuser,
+  login,
+  logout,
+  readSession,
+  revalidateSession,
+  type AuthSession,
+} from './auth/session';
+import { useAuthStore } from './stores/authStore';
+import { usePosStore } from './stores/posStore';
+import { IS_STAGING } from './config/appEnv';
+import { StagingBanner } from './components/StagingBanner';
 
-type NavTab = 'pos' | 'transactions' | 'products' | 'reports';
+type NavTab = 'pos' | 'transactions' | 'products' | 'reports' | 'users';
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: typeof ShoppingBag }[] = [
+const NAV_ITEMS: {
+  id: NavTab;
+  label: string;
+  icon: typeof ShoppingBag;
+  superuserOnly?: boolean;
+}[] = [
   { id: 'pos', label: 'Sales', icon: ShoppingBag },
   { id: 'transactions', label: 'Receipts', icon: Receipt },
   { id: 'products', label: 'Items', icon: Package },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'users', label: 'Users', icon: Users, superuserOnly: true },
 ];
 
 export function App() {
-  const [session, setSession] = useState<AuthSession | null>(() =>
-    readSession()
-  );
+  // Sesi disimpan di store global supaya posStore & halaman bisa tahu siapa
+  // yang sedang login (untuk mencap transaksi & menyaring data per sales).
+  useState(() => {
+    useAuthStore.getState().setSession(readSession());
+    return true;
+  });
+  const session = useAuthStore((state) => state.session);
+  const setSession = useAuthStore((state) => state.setSession);
 
-  const handleLogin = (username: string, password: string): boolean => {
-    const newSession = login(username, password);
+  const handleLogin = async (
+    username: string,
+    password: string
+  ): Promise<boolean> => {
+    const newSession = await login(username, password);
     if (!newSession) return false;
+    usePosStore.getState().clearCart();
     setSession(newSession);
     return true;
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     logout();
+    usePosStore.getState().clearCart();
     setSession(null);
-  };
+  }, [setSession]);
 
   if (!session) {
-    return <LoginPage onLogin={handleLogin} />;
+    return (
+      <>
+        {IS_STAGING && <StagingBanner />}
+        <LoginPage onLogin={handleLogin} />
+      </>
+    );
   }
 
-  return <PosApp username={session.username} onLogout={handleLogout} />;
+  return <PosApp session={session} onLogout={handleLogout} />;
 }
 
 function PosApp({
-  username,
+  session,
   onLogout,
 }: {
-  username: string;
+  session: AuthSession;
   onLogout: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<NavTab>('pos');
+  const setSession = useAuthStore((state) => state.setSession);
+  const canManage = isSuperuser(session);
+  const navItems = NAV_ITEMS.filter((item) => !item.superuserOnly || canManage);
+
+  // Akun bisa dinonaktifkan / diubah role-nya oleh superuser (mungkin dari
+  // perangkat lain lewat sync): cek ulang sesi setiap tabel users berubah.
+  const usersVersion = useLiveQuery(
+    async () => {
+      const users = await db.users.toArray();
+      return users.map((u) => `${u.id}:${u.updatedAt}`).join('|');
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (usersVersion === undefined) return;
+    let cancelled = false;
+    void revalidateSession(session).then((next) => {
+      if (cancelled) return;
+      if (!next) {
+        window.alert('Akun Anda dinonaktifkan atau dihapus. Silakan login ulang.');
+        onLogout();
+        return;
+      }
+      if (
+        next.userId !== session.userId ||
+        next.role !== session.role ||
+        next.displayName !== session.displayName ||
+        next.username !== session.username
+      ) {
+        setSession(next);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [usersVersion, session, onLogout, setSession]);
+
+  useEffect(() => {
+    if (activeTab === 'users' && !canManage) setActiveTab('pos');
+  }, [activeTab, canManage]);
   const [syncing, setSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(false);
 
@@ -116,6 +191,7 @@ function PosApp({
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
+      {IS_STAGING && <StagingBanner />}
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-4 lg:gap-6">
           <div className="flex min-w-0 items-center gap-2">
@@ -130,7 +206,7 @@ function PosApp({
           </div>
 
           <nav className="hidden items-center gap-1 md:flex">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -187,7 +263,18 @@ function PosApp({
           </div>
 
           <div className="hidden items-center gap-2 border-l border-slate-200 pl-3 sm:flex">
-            <span className="text-xs font-medium text-slate-600">{username}</span>
+            <span className="text-xs font-medium text-slate-600">
+              {session.displayName}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                canManage
+                  ? 'bg-violet-100 text-violet-700'
+                  : 'bg-emerald-100 text-emerald-700'
+              }`}
+            >
+              {canManage ? 'Superuser' : 'Sales'}
+            </span>
           </div>
 
           <button
@@ -208,10 +295,11 @@ function PosApp({
         {activeTab === 'transactions' && <ReceiptsPage />}
         {activeTab === 'products' && <ItemsPage />}
         {activeTab === 'reports' && <ReportsPage />}
+        {activeTab === 'users' && canManage && <UsersPage />}
       </main>
 
       <nav className="flex shrink-0 items-center justify-around border-t border-slate-200 bg-white py-1.5 md:hidden">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (

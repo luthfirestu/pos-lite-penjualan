@@ -15,6 +15,15 @@ import {
   type Product,
   type TransactionRecord,
 } from '../db/schema';
+import { useAuthStore } from '../stores/authStore';
+import { filterBySalesScope, isSuperuser } from '../auth/session';
+import {
+  ALL_SALES,
+  SalesFilterSelect,
+  salesIdOf,
+  salesNameOf,
+  useSalesOptions,
+} from '../components/SalesFilter';
 
 const PAGE_SIZE = 10;
 
@@ -74,12 +83,27 @@ export function ReceiptsPage() {
   );
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [selectedSalesId, setSelectedSalesId] = useState<string>(ALL_SALES);
+  const session = useAuthStore((state) => state.session);
+  const canSeeAllSales = isSuperuser(session);
 
-  const transactions =
+  const scopedTransactions =
     useLiveQuery(async () => {
       const all = await db.transactions.orderBy('createdAt').reverse().toArray();
-      return all.filter((t) => !t.isDeleted);
-    }, []) ?? [];
+      return filterBySalesScope(
+        all.filter((t) => !t.isDeleted),
+        session
+      );
+    }, [session]) ?? [];
+  const salesOptions = useSalesOptions(canSeeAllSales ? scopedTransactions : []);
+
+  const transactions = useMemo(
+    () =>
+      canSeeAllSales && selectedSalesId !== ALL_SALES
+        ? scopedTransactions.filter((t) => salesIdOf(t) === selectedSalesId)
+        : scopedTransactions,
+    [canSeeAllSales, scopedTransactions, selectedSalesId]
+  );
 
   const availableMonths = useMemo(() => {
     const unique = new Set<string>();
@@ -123,7 +147,7 @@ export function ReceiptsPage() {
 
   useEffect(() => {
     setPageByMonth({});
-  }, [searchReceipt, selectedMonth]);
+  }, [searchReceipt, selectedMonth, selectedSalesId]);
 
   const getPageForMonth = (monthKey: string, totalItems: number): number => {
     const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
@@ -151,6 +175,7 @@ export function ReceiptsPage() {
         return {
           'Receipt No.': trx.receiptNo,
           'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
+          Sales: salesNameOf(trx),
           'Items Purchased': formatPurchasedItemsSummary(trx),
           'Total Qty': totalQty,
           Payment: trx.payments.map((p) => p.method.toUpperCase()).join(', '),
@@ -172,6 +197,7 @@ export function ReceiptsPage() {
           return {
             'Receipt No.': trx.receiptNo,
             'Date & Time': new Date(trx.createdAt).toLocaleString('id-ID'),
+            Sales: salesNameOf(trx),
             Status: trx.status === 'refunded' ? 'Refunded' : 'Completed',
             'Item Name': item.productName,
             Variant: item.variantName ?? '-',
@@ -190,6 +216,7 @@ export function ReceiptsPage() {
           columns: [
             { header: 'Receipt No.', width: 22 },
             { header: 'Date & Time', width: 22 },
+            { header: 'Sales', width: 18 },
             { header: 'Items Purchased', width: 45 },
             { header: 'Total Qty', width: 12 },
             { header: 'Payment', width: 14 },
@@ -207,6 +234,7 @@ export function ReceiptsPage() {
           columns: [
             { header: 'Receipt No.', width: 22 },
             { header: 'Date & Time', width: 22 },
+            { header: 'Sales', width: 18 },
             { header: 'Status', width: 14 },
             { header: 'Item Name', width: 28 },
             { header: 'Variant', width: 18 },
@@ -312,6 +340,13 @@ export function ReceiptsPage() {
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          {canSeeAllSales && (
+            <SalesFilterSelect
+              value={selectedSalesId}
+              onChange={setSelectedSalesId}
+              options={salesOptions}
+            />
+          )}
           <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
             <Calendar className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
             <select
@@ -397,6 +432,9 @@ export function ReceiptsPage() {
                       <tr className="border-b border-slate-200 bg-slate-50/50 text-slate-500">
                         <th className="px-4 py-2.5">Receipt No.</th>
                         <th className="px-4 py-2.5">Date &amp; Time</th>
+                        {canSeeAllSales && (
+                          <th className="px-4 py-2.5">Sales</th>
+                        )}
                         <th className="px-4 py-2.5">Purchased Items</th>
                         <th className="px-4 py-2.5">Payment</th>
                         <th className="px-4 py-2.5">Total</th>
@@ -429,6 +467,11 @@ export function ReceiptsPage() {
                             <td className="px-4 py-3 text-slate-600">
                               {new Date(trx.createdAt).toLocaleString('id-ID')}
                             </td>
+                            {canSeeAllSales && (
+                              <td className="px-4 py-3 font-medium text-slate-700">
+                                {salesNameOf(trx)}
+                              </td>
+                            )}
                             <td className="max-w-xs px-4 py-3 text-slate-700">
                               <p className="line-clamp-2 font-medium text-slate-800">
                                 {formatPurchasedItemsSummary(trx)}
@@ -526,6 +569,8 @@ export function ReceiptsPage() {
                 </h3>
                 <p className="text-xs text-slate-500">
                   {new Date(selectedTrx.createdAt).toLocaleString('id-ID')}
+                  {' • '}
+                  {salesNameOf(selectedTrx)}
                 </p>
               </div>
               <button
