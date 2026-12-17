@@ -155,7 +155,7 @@ export function CheckoutModal({
             )}
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                {isUnpaid ? 'Penawaran Dibuat' : 'Pembayaran Selesai'}
+                {isUnpaid ? 'Quotation Dibuat' : 'Pembayaran Selesai'}
               </h3>
               <p className="text-xs text-slate-500">
                 No. Struk: <span className="font-semibold">{trx.receiptNo}</span>
@@ -367,17 +367,17 @@ export function CheckoutModal({
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            <span>Penawaran</span>
+            <span>Quotation</span>
           </button>
         </div>
 
         {mode === 'quotation' ? (
           <div className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-            <p className="font-semibold">Buat penawaran (Belum Dibayar)</p>
+            <p className="font-semibold">Buat quotation (Belum Dibayar)</p>
             <p className="text-amber-800">
-              Penawaran (beserta kode QRIS) bisa diunduh dan dikirim ke pelanggan.
+              Quotation (beserta kode QRIS) bisa diunduh dan dikirim ke pelanggan.
               Setelah pelanggan membayar, konfirmasi dari halaman Receipts lewat{' '}
-              <span className="font-semibold">Catat Pembayaran</span> — penawaran
+              <span className="font-semibold">Catat Pembayaran</span> — quotation
               lalu menjadi invoice.
             </p>
             <div className="flex justify-between border-t border-amber-200 pt-2 font-semibold">
@@ -543,7 +543,7 @@ export function CheckoutModal({
             {isSubmitting
               ? 'Memproses...'
               : mode === 'quotation'
-                ? 'Buat Penawaran'
+                ? 'Buat Quotation'
                 : 'Konfirmasi Pembayaran'}
           </button>
         </div>

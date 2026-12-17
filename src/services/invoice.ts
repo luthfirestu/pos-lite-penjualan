@@ -62,7 +62,7 @@ export type DocumentKind = 'invoice' | 'quotation';
 export interface InvoiceData {
   /** Quotation = belum ada pembayaran sama sekali; jadi invoice setelah dibayar. */
   kind: DocumentKind;
-  /** "Invoice" / "Penawaran" untuk judul dokumen. */
+  /** "Invoice" / "Quotation" untuk judul dokumen. */
   kindLabel: string;
   number: string;
   date: Date;
@@ -158,7 +158,7 @@ export function buildInvoiceData(
 
   return {
     kind,
-    kindLabel: kind === 'quotation' ? 'Penawaran' : 'Invoice',
+    kindLabel: kind === 'quotation' ? 'Quotation' : 'Invoice',
     number: trx.receiptNo,
     date: new Date(trx.createdAt),
     salesName: salesName ?? trx.salesName ?? '-',

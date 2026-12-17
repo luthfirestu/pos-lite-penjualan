@@ -670,7 +670,7 @@ export function CartPanel({
             type="text"
             value={customerName}
             onChange={(e) => setCustomerName(e.target.value)}
-            placeholder={requireCustomerName ? 'Nama pelanggan (wajib)...' : 'Nama pelanggan...'}
+            placeholder={requireCustomerName ? 'Nama pelanggan (wajib)' : 'Nama pelanggan...'}
             aria-label="Nama pelanggan"
             aria-required={requireCustomerName}
             required={requireCustomerName}

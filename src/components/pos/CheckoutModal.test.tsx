@@ -121,10 +121,10 @@ describe('checkout payment flows', () => {
   it('creates an unpaid quotation', async () => {
     const user = userEvent.setup();
     render(<CheckoutModal isOpen onClose={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Penawaran' }));
-    await user.click(screen.getByRole('button', { name: 'Buat Penawaran' }));
+    await user.click(screen.getByRole('button', { name: 'Quotation' }));
+    await user.click(screen.getByRole('button', { name: 'Buat Quotation' }));
 
-    await screen.findByText('Penawaran Dibuat');
+    await screen.findByText('Quotation Dibuat');
     const transaction = await waitFor(() => db.transactions.toCollection().first());
     expect(transaction?.payments).toEqual([]);
     expect(screen.getByText('Pembayaran QRIS')).toBeInTheDocument();
