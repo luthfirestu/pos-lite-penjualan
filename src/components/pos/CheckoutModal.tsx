@@ -85,6 +85,8 @@ export function CheckoutModal({
     items,
     orderDiscountAmount,
     orderNote,
+    customerName,
+    channel,
     checkout,
     lastCompletedTransaction,
     clearLastTransaction,
@@ -220,6 +222,11 @@ export function CheckoutModal({
   const handleConfirmPayment = async () => {
     if (isSubmitting) return;
     setErrorMsg(null);
+
+    if (channel === 'sales' && !customerName.trim()) {
+      setErrorMsg('Nama pelanggan wajib diisi sebelum checkout.');
+      return;
+    }
 
     let finalPayments: PaymentEntry[] = [];
 

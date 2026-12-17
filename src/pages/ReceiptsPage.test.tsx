@@ -1,8 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { db, type Product, type TransactionRecord } from '../db/schema';
 import { ReceiptsPage } from './ReceiptsPage';
+
+vi.mock('../services/paymentProof', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/paymentProof')>()),
+  compressProofImage: vi.fn(async (file: File) => file),
+  saveProofLocally: vi.fn(async (trxId: string) => `proofs/${trxId}.jpg`),
+}));
 
 const product: Product = {
   id: 'coffee',
@@ -123,7 +129,17 @@ describe('receipt management', () => {
     expect(screen.getByRole('button', { name: 'Batalkan Invoice' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Catat Pembayaran' }));
-    await user.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
+    const confirm = screen.getByRole('button', { name: 'Konfirmasi Pembayaran' });
+    // Bukti bayar wajib: tombol nonaktif sampai foto diunggah.
+    expect(confirm).toBeDisabled();
+
+    const proofInputs = screen.getAllByLabelText('Foto bukti bayar');
+    await user.upload(
+      proofInputs[1],
+      new File(['img'], 'bukti.jpg', { type: 'image/jpeg' })
+    );
+    await screen.findByText('Foto terlampir');
+    await user.click(confirm);
 
     await waitFor(async () => {
       const saved = await db.transactions.get('trx-1');

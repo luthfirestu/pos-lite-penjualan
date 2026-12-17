@@ -25,7 +25,8 @@ function resetStore() {
     items: [],
     orderDiscountAmount: 0,
     orderNote: '',
-    customerName: '',
+    customerName: 'Budi',
+    channel: 'sales',
     activeTicketId: null,
     activeTicketLabel: '',
     lastCompletedTransaction: null,
@@ -39,6 +40,22 @@ describe('checkout payment flows', () => {
     resetStore();
     await db.products.add(product);
     usePosStore.getState().addToCart(product);
+  });
+
+  it('requires a customer name for sales checkout', async () => {
+    usePosStore.setState({ customerName: '  ' });
+    const user = userEvent.setup();
+    render(<CheckoutModal isOpen onClose={vi.fn()} />);
+
+    const cashInput = screen.getByRole('spinbutton');
+    await user.clear(cashInput);
+    await user.type(cashInput, '10000');
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
+
+    expect(
+      await screen.findByText('Nama pelanggan wajib diisi sebelum checkout.')
+    ).toBeInTheDocument();
+    expect(await db.transactions.count()).toBe(0);
   });
 
   it('rejects underpaid cash and records change after a valid payment', async () => {

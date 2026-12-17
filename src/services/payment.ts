@@ -67,8 +67,8 @@ export interface RegisterPaymentInput {
   amount: number;
   referenceNo?: string;
   confirmedBy?: string;
-  /** Path foto bukti bayar (dari saveProofLocally). */
-  proofPath?: string;
+  /** Path foto bukti bayar (dari saveProofLocally). Wajib. */
+  proofPath: string;
 }
 
 /**
@@ -82,6 +82,10 @@ export async function registerPayment(
   const amount = Math.round(Number(input.amount) || 0);
   if (amount <= 0) {
     throw new Error('Jumlah pembayaran harus lebih dari nol.');
+  }
+  const proofPath = input.proofPath?.trim();
+  if (!proofPath) {
+    throw new Error('Bukti bayar wajib diunggah.');
   }
 
   let updated!: TransactionRecord;
@@ -106,7 +110,7 @@ export async function registerPayment(
     const ref = input.referenceNo?.trim();
     if (ref) entry.referenceNo = ref;
     if (input.confirmedBy) entry.confirmedBy = input.confirmedBy;
-    if (input.proofPath) entry.proofPath = input.proofPath;
+    entry.proofPath = proofPath;
 
     updated = {
       ...trx,

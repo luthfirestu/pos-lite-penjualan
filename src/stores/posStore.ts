@@ -552,6 +552,9 @@ export const usePosStore = create<PosState>((set, get) => ({
     // Akun bazaar selalu mencatat transaksi bazaar, apa pun mode yang tersimpan.
     const channel: SalesChannel =
       session?.role === 'bazaar' ? 'bazaar' : activeChannel;
+    if (channel === 'sales' && !customerName.trim()) {
+      throw new Error('Nama pelanggan wajib diisi sebelum checkout.');
+    }
 
     const qtyByProduct = new Map<string, number>();
     for (const item of items) {

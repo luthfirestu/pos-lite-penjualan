@@ -92,6 +92,7 @@ describe('POS cart and checkout logic', () => {
     items = usePosStore.getState().items;
     expect(items[0]).toMatchObject({ qty: 2, weightKg: 3.25 });
 
+    usePosStore.getState().setCustomerName('Budi');
     const trx = await usePosStore.getState().checkout({ payments: [] });
     expect(trx.total).toBe(Math.round(25000 * 3.25) + 15000);
     // Stok berkurang per butir.
@@ -244,8 +245,21 @@ describe('POS cart and checkout logic', () => {
     expect(await db.transactions.count()).toBe(0);
   });
 
+  it('rejects sales checkout without a customer name', async () => {
+    usePosStore.getState().addToCart(product, undefined, undefined, 1, 5000);
+    usePosStore.getState().setCustomerName('   ');
+    await expect(
+      usePosStore
+        .getState()
+        .checkout({ payments: [{ method: 'cash', amount: 5000 }] })
+    ).rejects.toThrow('Nama pelanggan wajib diisi sebelum checkout.');
+    expect(await db.transactions.count()).toBe(0);
+    expect(await db.syncQueue.count()).toBe(0);
+  });
+
   it('checks out with tax, updates tracked stock and queues transaction changes', async () => {
     await db.products.add(product);
+    usePosStore.getState().setCustomerName('Budi');
     usePosStore.getState().addToCart(product, undefined, undefined, 2);
     usePosStore.getState().setItemDiscount(
       usePosStore.getState().items[0].lineId,
@@ -327,6 +341,7 @@ describe('Bazaar mode', () => {
 
   it('keeps daily sales transactions marked as sales', async () => {
     usePosStore.getState().addToCart(product, undefined, undefined, 1, 5000);
+    usePosStore.getState().setCustomerName('Budi');
     const trx = await usePosStore
       .getState()
       .checkout({ payments: [{ method: 'cash', amount: 5000 }] });

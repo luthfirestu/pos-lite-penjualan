@@ -77,11 +77,13 @@ export function RegisterPaymentForm({
       setError(`Jumlah tidak boleh melebihi sisa tagihan (${formatCurrency(amountDue)}).`);
       return;
     }
+    if (!proofBlob) {
+      setError('Bukti bayar wajib diunggah.');
+      return;
+    }
     setSubmitting(true);
     try {
-      const proofPath = proofBlob
-        ? await saveProofLocally(trx.id, proofBlob)
-        : undefined;
+      const proofPath = await saveProofLocally(trx.id, proofBlob);
       const updated = await registerPayment(trx.id, {
         method,
         amount: numericAmount,
@@ -163,7 +165,7 @@ export function RegisterPaymentForm({
 
       <div>
         <span className="font-medium text-slate-600">
-          Bukti Bayar (opsional)
+          Bukti Bayar <span className="text-rose-600">*</span>
         </span>
         {/* Kamera: atribut capture membuat Android/iOS langsung membuka kamera. */}
         <input
@@ -245,7 +247,8 @@ export function RegisterPaymentForm({
         </button>
         <button
           type="button"
-          disabled={submitting || compressing}
+          disabled={submitting || compressing || !proofBlob}
+          title={!proofBlob ? 'Unggah bukti bayar dulu' : undefined}
           onClick={() => void handleSubmit()}
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
         >

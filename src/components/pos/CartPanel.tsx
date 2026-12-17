@@ -117,6 +117,9 @@ export function CartPanel({
   } = usePosStore();
 
   const currentUserId = useAuthStore((state) => state.session?.userId);
+  // Mode sales: nama pelanggan wajib sebelum checkout.
+  const requireCustomerName = mode === 'sales';
+  const customerNameMissing = requireCustomerName && !customerName.trim();
   const [selectedDiscountId, setSelectedDiscountId] = useState<string>('');
   const [itemDiscountIds, setItemDiscountIds] = useState<Record<string, string>>(
     {}
@@ -655,14 +658,22 @@ export function CartPanel({
 
       {/* Discount, Note & Summary */}
       <div className="space-y-2.5 border-t border-slate-200 bg-slate-50/60 p-4">
-        <label className="flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
+        <label
+          className={`flex min-w-0 items-center gap-1.5 rounded-lg border bg-white px-2.5 py-1.5 text-xs ${
+            customerNameMissing && items.length > 0
+              ? 'border-rose-300'
+              : 'border-slate-200'
+          }`}
+        >
           <User className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
           <input
             type="text"
             value={customerName}
             onChange={(e) => setCustomerName(e.target.value)}
-            placeholder="Nama pelanggan..."
+            placeholder={requireCustomerName ? 'Nama pelanggan (wajib)...' : 'Nama pelanggan...'}
             aria-label="Nama pelanggan"
+            aria-required={requireCustomerName}
+            required={requireCustomerName}
             maxLength={80}
             className="w-full min-w-0 bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none"
           />
@@ -765,7 +776,8 @@ export function CartPanel({
 
           <button
             type="button"
-            disabled={items.length === 0}
+            disabled={items.length === 0 || customerNameMissing}
+            title={customerNameMissing ? 'Isi nama pelanggan dulu' : undefined}
             onClick={onOpenCheckout}
             className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >

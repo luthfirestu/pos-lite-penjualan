@@ -57,6 +57,7 @@ describe('payment status', () => {
       method: 'cash',
       amount: 5000,
       confirmedBy: 'Budi',
+      proofPath: 'proofs/p1.jpg',
     });
     expect(getPaymentState(partial)).toBe('partial');
     expect(getAmountDue(partial)).toBe(15000);
@@ -64,23 +65,46 @@ describe('payment status', () => {
       method: 'cash',
       amount: 5000,
       confirmedBy: 'Budi',
+      proofPath: 'proofs/p1.jpg',
     });
     expect(partial.payments[0].paidAt).toBeTruthy();
 
     await expect(
-      registerPayment(unpaid.id, { method: 'qris', amount: 20000 })
+      registerPayment(unpaid.id, {
+        method: 'qris',
+        amount: 20000,
+        proofPath: 'proofs/p2.jpg',
+      })
     ).rejects.toThrow('melebihi sisa tagihan');
 
     const paid = await registerPayment(unpaid.id, {
       method: 'qris',
       amount: 15000,
       referenceNo: ' QR-1 ',
+      proofPath: 'proofs/p2.jpg',
     });
     expect(getPaymentState(paid)).toBe('paid');
     expect(paid.payments[1].referenceNo).toBe('QR-1');
     expect(await db.syncQueue.count()).toBe(2);
     await expect(
-      registerPayment(unpaid.id, { method: 'cash', amount: 1 })
+      registerPayment(unpaid.id, {
+        method: 'cash',
+        amount: 1,
+        proofPath: 'proofs/p3.jpg',
+      })
     ).rejects.toThrow('sudah lunas');
+  });
+
+  it('rejects payment without proof and writes nothing', async () => {
+    await expect(
+      registerPayment(unpaid.id, {
+        method: 'cash',
+        amount: 5000,
+        proofPath: '  ',
+      })
+    ).rejects.toThrow('Bukti bayar wajib diunggah.');
+    const saved = await db.transactions.get(unpaid.id);
+    expect(saved?.payments).toEqual([]);
+    expect(await db.syncQueue.count()).toBe(0);
   });
 });
