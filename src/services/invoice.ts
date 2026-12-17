@@ -18,7 +18,12 @@ import {
 export const INVOICE_COMPANY = {
   name: 'PT Nyalindung',
   logoUrl: '/logo-ny.jpg',
+  /** Poster QRIS lengkap (dipakai di layar checkout). */
   qrisImageUrl: '/qris-ny.jpg',
+  /** Hanya kode QR-nya (tanpa ornamen poster), untuk invoice/quotation. */
+  qrisCodeImageUrl: '/qris-code.jpg',
+  qrisMerchantName: 'NYALINDUNG',
+  qrisNmid: 'ID1024328530927',
   qrisInstruction:
     'Scan kode QRIS dengan e-wallet atau mobile banking untuk membayar.',
   footerNote: 'Terima kasih atas pembelian Anda!',

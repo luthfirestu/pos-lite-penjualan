@@ -339,7 +339,7 @@ async function drawQrisBlock(
   invoice: InvoiceData,
   opts: { x: number; width: number; reserve: (height: number) => number }
 ): Promise<{ page: number; y: number }> {
-  const qrisImage = await loadImageAsDataUrl(INVOICE_COMPANY.qrisImageUrl);
+  const qrisImage = await loadImageAsDataUrl(INVOICE_COMPANY.qrisCodeImageUrl);
   let imageW = 0;
   let imageH = 0;
   if (qrisImage) {
@@ -368,7 +368,7 @@ async function drawQrisBlock(
     `Referensi pembayaran: ${invoice.number}`,
     textWidth
   );
-  const textH = 5 + instructionLines.length * 3.6 + 9 + paymentLines.length * 4;
+  const textH = 5 + 8 + instructionLines.length * 3.6 + 9 + paymentLines.length * 4;
   const boxH = Math.max(imageH, textH) + pad * 2;
 
   const top = opts.reserve(boxH);
@@ -389,10 +389,19 @@ async function drawQrisBlock(
   doc.setFontSize(10.5);
   doc.setTextColor(...COLOR_TEXT);
   doc.text('Pembayaran QRIS', textX, ty);
-  ty += 5;
+  ty += 4.5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(...COLOR_MUTED);
+  doc.text('a.n. ', textX, ty);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...COLOR_TEXT);
+  doc.text(INVOICE_COMPANY.qrisMerchantName, textX + doc.getTextWidth('a.n. '), ty);
+  ty += 3.6;
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...COLOR_MUTED);
+  doc.text(`NMID: ${INVOICE_COMPANY.qrisNmid}`, textX, ty);
+  ty += 4.4;
   doc.text(instructionLines, textX, ty);
   ty += instructionLines.length * 3.6 + 2.5;
   doc.setFontSize(8.5);

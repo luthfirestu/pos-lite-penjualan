@@ -161,7 +161,7 @@ function QrisPaymentInfo({ invoice }: { invoice: InvoiceData }) {
     <div className="flex gap-3 rounded-lg border border-slate-200 p-3 sm:max-w-xs sm:flex-1">
       {!imageFailed && (
         <img
-          src={INVOICE_COMPANY.qrisImageUrl}
+          src={INVOICE_COMPANY.qrisCodeImageUrl}
           alt="Kode pembayaran QRIS"
           onError={() => setImageFailed(true)}
           className="w-28 shrink-0 self-start rounded-md border border-slate-100 bg-white object-contain"
@@ -169,6 +169,12 @@ function QrisPaymentInfo({ invoice }: { invoice: InvoiceData }) {
       )}
       <div className="min-w-0 space-y-1">
         <p className="text-sm font-bold text-slate-900">Pembayaran QRIS</p>
+        <div className="text-[11px] leading-tight text-slate-600">
+          <p>
+            a.n. <span className="font-semibold text-slate-900">{INVOICE_COMPANY.qrisMerchantName}</span>
+          </p>
+          <p>NMID: {INVOICE_COMPANY.qrisNmid}</p>
+        </div>
         <p className="text-[11px] text-slate-500">
           {INVOICE_COMPANY.qrisInstruction}
         </p>
