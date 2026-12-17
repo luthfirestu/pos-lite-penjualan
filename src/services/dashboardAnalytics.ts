@@ -38,7 +38,7 @@ export interface PeriodInfo {
   label: string;
   /** Teks pembanding, mis. "vs kemarin". Kosong bila tidak ada pembanding. */
   compareLabel: string;
-  /** false untuk "All time": tidak ada periode sebelumnya. */
+  /** false untuk "Semua waktu": tidak ada periode sebelumnya. */
   hasComparison: boolean;
   current: DateRange;
   previous: DateRange;
@@ -46,30 +46,30 @@ export interface PeriodInfo {
 }
 
 export const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
-  { key: 'today', label: 'Today' },
-  { key: 'yesterday', label: 'Yesterday' },
-  { key: '7d', label: '7 days' },
-  { key: '30d', label: '30 days' },
-  { key: 'month', label: 'This month' },
-  { key: 'lastMonth', label: 'Last month' },
-  { key: 'custom', label: 'Custom' },
-  { key: 'year', label: 'Year' },
-  { key: 'all', label: 'All time' },
+  { key: 'today', label: 'Hari ini' },
+  { key: 'yesterday', label: 'Kemarin' },
+  { key: '7d', label: '7 hari' },
+  { key: '30d', label: '30 hari' },
+  { key: 'month', label: 'Bulan ini' },
+  { key: 'lastMonth', label: 'Bulan lalu' },
+  { key: 'custom', label: 'Pilih tanggal' },
+  { key: 'year', label: 'Tahun' },
+  { key: 'all', label: 'Semua waktu' },
 ];
 
 export const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
+  'Januari',
+  'Februari',
+  'Maret',
   'April',
-  'May',
-  'June',
-  'July',
-  'August',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
   'September',
-  'October',
+  'Oktober',
   'November',
-  'December',
+  'Desember',
 ];
 
 export interface PeriodOptions {
@@ -101,7 +101,7 @@ function startOfMonth(date: Date, offsetMonths = 0): Date {
 }
 
 function formatDay(date: Date): string {
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function getPeriod(
@@ -133,7 +133,7 @@ function getPeriodBase(
       return {
         key,
         label: single ? formatDay(a) : `${formatDay(a)} – ${formatDay(b)}`,
-        compareLabel: single ? 'vs the previous day' : `vs the previous ${days} days`,
+        compareLabel: single ? 'vs hari sebelumnya' : `vs ${days} hari sebelumnya`,
         current: { from: a, to },
         previous: { from: addDays(a, -days), to: a },
         bucket: single ? 'hour' : days <= MAX_DAILY_BUCKETS ? 'day' : 'month',
@@ -144,7 +144,7 @@ function getPeriodBase(
       return {
         key,
         label: String(year),
-        compareLabel: 'vs the previous year',
+        compareLabel: 'vs tahun lalu',
         current: { from: new Date(year, 0, 1), to: new Date(year + 1, 0, 1) },
         previous: { from: new Date(year - 1, 0, 1), to: new Date(year, 0, 1) },
         bucket: 'month',
@@ -170,7 +170,7 @@ function getPeriodBase(
       return {
         key,
         label,
-        compareLabel: 'vs yesterday at the same time',
+        compareLabel: 'vs kemarin di jam yang sama',
         current: { from: today, to: addDays(today, 1) },
         previous: { from: yesterday, to: new Date(yesterday.getTime() + elapsed) },
         bucket: 'hour',
@@ -181,7 +181,7 @@ function getPeriodBase(
       return {
         key,
         label,
-        compareLabel: 'vs the previous day',
+        compareLabel: 'vs hari sebelumnya',
         current: { from: yesterday, to: today },
         previous: { from: addDays(today, -2), to: yesterday },
         bucket: 'hour',
@@ -194,7 +194,7 @@ function getPeriodBase(
       return {
         key,
         label,
-        compareLabel: `vs the previous ${days} days`,
+        compareLabel: `vs ${days} hari sebelumnya`,
         current: { from, to: addDays(today, 1) },
         previous: { from: addDays(from, -days), to: from },
         bucket: 'day',
@@ -209,7 +209,7 @@ function getPeriodBase(
       return {
         key,
         label,
-        compareLabel: 'vs the same period last month',
+        compareLabel: 'vs periode yang sama bulan lalu',
         current: { from, to: startOfMonth(now, 1) },
         previous: { from: prevFrom, to: prevTo < from ? prevTo : from },
         bucket: 'day',
@@ -220,7 +220,7 @@ function getPeriodBase(
       return {
         key,
         label,
-        compareLabel: 'vs the previous month',
+        compareLabel: 'vs bulan sebelumnya',
         current: { from, to: startOfMonth(now) },
         previous: { from: startOfMonth(now, -2), to: from },
         bucket: 'day',
@@ -242,9 +242,6 @@ export interface PeriodMetrics {
   netSales: number;
   grossSales: number;
   discountTotal: number;
-  grossProfit: number;
-  /** 0..1, terhadap net sales. */
-  margin: number;
   trxCount: number;
   avgTicket: number;
   itemsSold: number;
@@ -260,8 +257,6 @@ export function computeMetrics(transactions: TransactionRecord[]): PeriodMetrics
     netSales: 0,
     grossSales: 0,
     discountTotal: 0,
-    grossProfit: 0,
-    margin: 0,
     trxCount: 0,
     avgTicket: 0,
     itemsSold: 0,
@@ -280,7 +275,6 @@ export function computeMetrics(transactions: TransactionRecord[]): PeriodMetrics
     m.netSales += trx.total;
     m.grossSales += trx.subtotal;
     m.discountTotal += trx.discountTotal;
-    m.grossProfit += Math.max(0, trx.total - trx.totalCost);
     m.collected += Math.min(
       trx.total,
       trx.payments.reduce((sum, p) => sum + Math.max(0, p.amount), 0)
@@ -290,7 +284,6 @@ export function computeMetrics(transactions: TransactionRecord[]): PeriodMetrics
     }
   }
   m.avgTicket = m.trxCount > 0 ? m.netSales / m.trxCount : 0;
-  m.margin = m.netSales > 0 ? m.grossProfit / m.netSales : 0;
   return m;
 }
 
@@ -312,7 +305,7 @@ export interface TrendPoint {
   future: boolean;
 }
 
-const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_NAMES_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
 function monthIndex(date: Date): number {
   return date.getFullYear() * 12 + date.getMonth();
@@ -373,7 +366,7 @@ export function buildTrend(
     return {
       key: `d${i}`,
       label: String(day.getDate()),
-      title: `${DAY_NAMES_SHORT[day.getDay()]}, ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`,
+      title: `${DAY_NAMES_SHORT[day.getDay()]}, ${day.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}`,
       value: 0,
       previous: 0,
       trxCount: 0,
@@ -403,7 +396,6 @@ export interface RankRow {
   value: number;
   qty: number;
   trxCount: number;
-  profit: number;
 }
 
 export function rankProducts(
@@ -422,12 +414,10 @@ export function rankProducts(
         value: 0,
         qty: 0,
         trxCount: 0,
-        profit: 0,
       };
       row.value += revenue;
       row.qty += item.qty;
       row.trxCount += 1;
-      row.profit += revenue - item.unitCost * item.qty;
       rows.set(item.productId, row);
     }
   }
@@ -449,11 +439,9 @@ export function rankSales(
       value: 0,
       qty: 0,
       trxCount: 0,
-      profit: 0,
     };
     row.value += trx.total;
     row.trxCount += 1;
-    row.profit += Math.max(0, trx.total - trx.totalCost);
     for (const item of trx.items) if (!isBonusLine(item)) row.qty += item.qty;
     rows.set(id, row);
   }
@@ -521,9 +509,9 @@ export function receivables(transactions: TransactionRecord[], now: Date = new D
   }
   rows.sort((a, b) => b.ageDays - a.ageDays || b.due - a.due);
   const aging = [
-    { label: '0–7 days', min: 0, max: 7 },
-    { label: '8–30 days', min: 8, max: 30 },
-    { label: '> 30 days', min: 31, max: Infinity },
+    { label: '0–7 hari', min: 0, max: 7 },
+    { label: '8–30 hari', min: 8, max: 30 },
+    { label: '> 30 hari', min: 31, max: Infinity },
   ].map(({ label, min, max }) => {
     const inBucket = rows.filter((r) => r.ageDays >= min && r.ageDays <= max);
     return {
@@ -560,11 +548,7 @@ export function slowMovers(products: Product[], recentTransactions: TransactionR
   }
   return products
     .filter((p) => !p.isDeleted && p.trackStock && p.stock > 0 && !sold.has(p.id))
-    .sort((a, b) => b.stock * b.cost - a.stock * a.cost);
-}
-
-export function unprofitableProducts(products: Product[]): Product[] {
-  return products.filter((p) => !p.isDeleted && p.price > 0 && p.cost >= p.price);
+    .sort((a, b) => b.stock * b.price - a.stock * a.price);
 }
 
 export type InsightTone = 'critical' | 'warning' | 'good' | 'info';
@@ -588,7 +572,6 @@ export interface InsightContext {
   receivable: ReturnType<typeof receivables>;
   stock: { out: Product[]; low: Product[] };
   slow: Product[];
-  unprofitable: Product[];
   peak?: { day: number; hour: number; total: number };
   idleSales: UserAccount[];
   staleTickets: OpenTicket[];
@@ -598,10 +581,10 @@ export interface InsightContext {
 }
 
 const TONE_ORDER: Record<InsightTone, number> = { critical: 0, warning: 1, good: 2, info: 3 };
-const plural = (n: number, word: string, many = `${word}s`) =>
-  `${n} ${n === 1 ? word : many}`;
+/** Bahasa Indonesia tidak memakai bentuk jamak: cukup angka + kata. */
+const plural = (n: number, word: string) => `${n} ${word}`;
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 function pct(value: number): string {
   return `${Math.round(Math.abs(value) * 100)}%`;
@@ -610,7 +593,7 @@ function pct(value: number): string {
 function listNames(items: { name: string }[], max = 3): string {
   const names = items.slice(0, max).map((i) => i.name);
   const rest = items.length - names.length;
-  return rest > 0 ? `${names.join(', ')} +${rest} more` : names.join(', ');
+  return rest > 0 ? `${names.join(', ')} +${rest} lainnya` : names.join(', ');
 }
 
 export function buildInsights(ctx: InsightContext): Insight[] {
@@ -622,15 +605,15 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'sync-error',
       tone: 'critical',
-      title: `${plural(ctx.syncErrors, 'record')} failed to sync`,
-      detail: 'This data has not been saved to the server yet.',
+      title: `${plural(ctx.syncErrors, 'data')} gagal disinkronkan`,
+      detail: 'Data ini belum tersimpan di server.',
     });
   } else if (ctx.syncPending > 10) {
     out.push({
       id: 'sync-pending',
       tone: 'info',
-      title: `${plural(ctx.syncPending, 'change')} waiting to sync`,
-      detail: 'Not yet sent to the server.',
+      title: `${plural(ctx.syncPending, 'perubahan')} menunggu sinkronisasi`,
+      detail: 'Belum terkirim ke server.',
     });
   }
 
@@ -638,21 +621,21 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'stock-out',
       tone: 'critical',
-      title: `${plural(ctx.stock.out.length, 'product')} out of stock`,
+      title: `${plural(ctx.stock.out.length, 'produk')} stok habis`,
       detail: listNames(ctx.stock.out),
-      action: { label: 'Manage items', target: 'products' },
+      action: { label: 'Kelola item', target: 'products' },
     });
   }
   if (ctx.stock.low.length > 0) {
     out.push({
       id: 'stock-low',
       tone: 'warning',
-      title: `${plural(ctx.stock.low.length, 'product')} running low`,
+      title: `${plural(ctx.stock.low.length, 'produk')} stok menipis`,
       detail: ctx.stock.low
         .slice(0, 3)
-        .map((p) => `${p.name} (${p.stock} left)`)
-        .join(', ') + (ctx.stock.low.length > 3 ? ` +${ctx.stock.low.length - 3} more` : ''),
-      action: { label: 'Manage items', target: 'products' },
+        .map((p) => `${p.name} (sisa ${p.stock})`)
+        .join(', ') + (ctx.stock.low.length > 3 ? ` +${ctx.stock.low.length - 3} lainnya` : ''),
+      action: { label: 'Kelola item', target: 'products' },
     });
   }
 
@@ -660,19 +643,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'receivable-overdue',
       tone: ctx.receivable.aging[2].count > 0 ? 'critical' : 'warning',
-      title: `Receivables over 7 days: ${fmt(ctx.receivable.overdueTotal)}`,
-      detail: `${plural(ctx.receivable.overdueCount, 'invoice')} unpaid for more than a week. Total receivables: ${fmt(ctx.receivable.total)}.`,
-      action: { label: 'View receipts', target: 'transactions' },
-    });
-  }
-
-  if (ctx.unprofitable.length > 0) {
-    out.push({
-      id: 'unprofitable',
-      tone: 'warning',
-      title: `${plural(ctx.unprofitable.length, 'product')} sold at or below cost`,
-      detail: listNames(ctx.unprofitable),
-      action: { label: 'View items', target: 'products' },
+      title: `Piutang lebih dari 7 hari: ${fmt(ctx.receivable.overdueTotal)}`,
+      detail: `${plural(ctx.receivable.overdueCount, 'invoice')} belum lunas lebih dari seminggu. Total piutang: ${fmt(ctx.receivable.total)}.`,
+      action: { label: 'Lihat struk', target: 'transactions' },
     });
   }
 
@@ -682,21 +655,21 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'sales-trend',
       tone: up ? 'good' : 'warning',
-      title: `Sales ${up ? 'up' : 'down'} ${pct(salesChange)} ${ctx.period.compareLabel}`,
+      title: `Penjualan ${up ? 'naik' : 'turun'} ${pct(salesChange)} ${ctx.period.compareLabel}`,
       detail: up
-        ? `${fmt(current.netSales)} compared with ${fmt(previous.netSales)}.`
-        : `${fmt(current.netSales)} compared with ${fmt(previous.netSales)}. ${
+        ? `${fmt(current.netSales)} dibanding ${fmt(previous.netSales)}.`
+        : `${fmt(current.netSales)} dibanding ${fmt(previous.netSales)}. ${
             current.trxCount < previous.trxCount
-              ? 'Fewer transactions.'
-              : 'Same number of transactions, but lower value per transaction.'
+              ? 'Jumlah transaksi lebih sedikit.'
+              : 'Jumlah transaksi sama, tapi nilai per transaksi lebih kecil.'
           }`,
     });
   } else if (current.trxCount === 0 && ctx.period.key !== 'today') {
     out.push({
       id: 'no-sales',
       tone: 'warning',
-      title: 'No sales in this period',
-      detail: 'No transactions recorded on this device for this period.',
+      title: 'Belum ada penjualan pada periode ini',
+      detail: 'Belum ada transaksi tercatat di perangkat ini untuk periode ini.',
     });
   }
 
@@ -706,9 +679,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
       out.push({
         id: 'refund-rate',
         tone: 'warning',
-        title: `Refund rate ${pct(refundRate)}`,
-        detail: `${plural(current.refundCount, 'transaction')} refunded, worth ${fmt(current.refundTotal)}.`,
-        action: { label: 'View receipts', target: 'transactions' },
+        title: `Tingkat refund ${pct(refundRate)}`,
+        detail: `${plural(current.refundCount, 'transaksi')} di-refund, senilai ${fmt(current.refundTotal)}.`,
+        action: { label: 'Lihat struk', target: 'transactions' },
       });
     }
     if (current.grossSales > 0) {
@@ -717,18 +690,10 @@ export function buildInsights(ctx: InsightContext): Insight[] {
         out.push({
           id: 'discount-rate',
           tone: 'warning',
-          title: `Discounts take ${pct(discountRate)} of gross sales`,
-          detail: `Total discounts ${fmt(current.discountTotal)}. Current gross margin ${pct(current.margin)}.`,
+          title: `Diskon memakan ${pct(discountRate)} dari penjualan kotor`,
+          detail: `Total diskon ${fmt(current.discountTotal)} dari penjualan kotor ${fmt(current.grossSales)}.`,
         });
       }
-    }
-    if (previous.netSales > 0 && previous.margin - current.margin >= 0.05) {
-      out.push({
-        id: 'margin-drop',
-        tone: 'warning',
-        title: `Margin dropped from ${pct(previous.margin)} to ${pct(current.margin)}`,
-        detail: `Gross profit ${fmt(current.grossProfit)} from net sales ${fmt(current.netSales)}.`,
-      });
     }
   }
 
@@ -737,8 +702,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'top-product',
       tone: 'info',
-      title: `Best-selling product: ${ctx.topProduct.name}`,
-      detail: `${ctx.topProduct.qty} sold, ${fmt(ctx.topProduct.value)} (${pct(share)} of sales).`,
+      title: `Produk terlaris: ${ctx.topProduct.name}`,
+      detail: `${ctx.topProduct.qty} terjual, ${fmt(ctx.topProduct.value)} (${pct(share)} dari penjualan).`,
     });
   }
 
@@ -747,8 +712,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'top-sales',
       tone: 'good',
-      title: `Top salesperson: ${ctx.topSales.name}`,
-      detail: `${plural(ctx.topSales.trxCount, 'transaction')}, ${fmt(ctx.topSales.value)} (${pct(share)} of total).`,
+      title: `Sales terbaik: ${ctx.topSales.name}`,
+      detail: `${plural(ctx.topSales.trxCount, 'transaksi')}, ${fmt(ctx.topSales.value)} (${pct(share)} dari total).`,
     });
   }
 
@@ -756,9 +721,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'idle-sales',
       tone: 'info',
-      title: `${plural(ctx.idleSales.length, 'salesperson', 'salespeople')} with no transactions yet`,
+      title: `${plural(ctx.idleSales.length, 'sales')} belum ada transaksi`,
       detail: listNames(ctx.idleSales.map((u) => ({ name: u.displayName || u.username }))),
-      action: { label: 'Manage users', target: 'users' },
+      action: { label: 'Kelola pengguna', target: 'users' },
     });
   }
 
@@ -766,9 +731,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'stale-tickets',
       tone: 'info',
-      title: `${plural(ctx.staleTickets.length, 'open ticket')} held > 24 hours`,
-      detail: 'Saved carts that have not been paid yet.',
-      action: { label: 'Open Sales', target: 'pos' },
+      title: `${plural(ctx.staleTickets.length, 'tiket')} tersimpan > 24 jam`,
+      detail: 'Keranjang tersimpan yang belum dibayar.',
+      action: { label: 'Buka Sales', target: 'pos' },
     });
   }
 
@@ -776,9 +741,9 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'slow-movers',
       tone: 'info',
-      title: `${plural(ctx.slow.length, 'product')} not sold in 30 days`,
+      title: `${plural(ctx.slow.length, 'produk')} tidak terjual dalam 30 hari`,
       detail: `${listNames(ctx.slow)}.`,
-      action: { label: 'View items', target: 'products' },
+      action: { label: 'Lihat item', target: 'products' },
     });
   }
 
@@ -787,8 +752,8 @@ export function buildInsights(ctx: InsightContext): Insight[] {
     out.push({
       id: 'peak',
       tone: 'info',
-      title: `Busiest hour: ${DAY_NAMES[ctx.peak.day]} ${hh}:00`,
-      detail: 'Based on the last 4 weeks.',
+      title: `Jam teramai: ${DAY_NAMES[ctx.peak.day]} ${hh}:00`,
+      detail: 'Berdasarkan 4 minggu terakhir.',
     });
   }
 

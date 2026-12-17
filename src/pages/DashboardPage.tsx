@@ -3,23 +3,21 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowRight,
   CalendarDays,
-  ChartColumn,
   CircleCheck,
   Clock,
-  Coins,
+  FileText,
+  Gift,
   HandCoins,
   LayoutDashboard,
   Lightbulb,
-  Minus,
   OctagonAlert,
   Package,
   Receipt,
   ShoppingCart,
-  TrendingDown,
-  TrendingUp,
   TriangleAlert,
   Trophy,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   db,
@@ -35,6 +33,7 @@ import {
   SalesFilterSelect,
   ChannelFilterSelect,
   filterByChannel,
+  useBazaarOwnerIds,
   type ChannelFilter,
   salesIdOf,
   useSalesNameOf,
@@ -48,16 +47,11 @@ import {
   getPeriod,
   inRange,
   paymentMix,
-  percentChange,
-  PERIOD_OPTIONS,
   rankProducts,
   rankSales,
   receivables,
   salesHeatmap,
-  slowMovers,
   startOfDay,
-  stockAlerts,
-  unprofitableProducts,
   type BucketUnit,
   type Insight,
   type InsightTarget,
@@ -65,7 +59,10 @@ import {
   type RankRow,
   type TrendPoint,
 } from '../services/dashboardAnalytics';
-import { ReportsPage } from './ReportsPage';
+import { ReportPdfModal } from '../components/ReportPdfModal';
+import { FreeGoodsDetailModal } from '../components/FreeGoodsDetailModal';
+import { FREE_ITEM_LABELS, FREE_ITEM_TYPES, freeTypeOf } from '../services/freeItem';
+import { summarizeReport, type ReportFreeRow } from '../services/reportSummary';
 
 export type DashboardNavTarget = Exclude<InsightTarget, 'report'>;
 
@@ -82,16 +79,16 @@ const PAYMENT_COLORS: Record<PaymentMethod, string> = {
   card: '#f2a600',
 };
 const PAYMENT_LABELS: Record<PaymentMethod, string> = {
-  cash: 'Cash',
+  cash: 'Tunai',
   qris: 'QRIS',
   transfer: 'Transfer',
-  card: 'Card',
+  card: 'Kartu',
 };
 
 /** Skala sekuensial satu hue (emerald) untuk heatmap, terang → gelap. */
 const HEAT_STEPS = ['#d1fae5', '#6ee7b7', '#10b981', '#047857', '#064e3b'];
-const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_LABELS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 /** Urutan baris heatmap: Senin dulu. */
 const HEAT_DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -108,9 +105,9 @@ function formatNumber(value: number): string {
 }
 
 function formatCompact(value: number): string {
-  if (value >= 1_000_000_000) return `${formatNumber(value / 1_000_000_000)}B`;
-  if (value >= 1_000_000) return `${formatNumber(value / 1_000_000)}M`;
-  if (value >= 1_000) return `${formatNumber(Math.round(value / 1_000))}K`;
+  if (value >= 1_000_000_000) return `${formatNumber(value / 1_000_000_000)}M`;
+  if (value >= 1_000_000) return `${formatNumber(value / 1_000_000)}jt`;
+  if (value >= 1_000) return `${formatNumber(Math.round(value / 1_000))}rb`;
   return formatNumber(Math.round(value));
 }
 
@@ -126,10 +123,10 @@ function niceMax(value: number): number {
 
 function greeting(now: Date): string {
   const h = now.getHours();
-  if (h < 11) return 'Good morning';
-  if (h < 15) return 'Good afternoon';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
+  if (h < 11) return 'Selamat pagi';
+  if (h < 15) return 'Selamat siang';
+  if (h < 18) return 'Selamat siang';
+  return 'Selamat malam';
 }
 
 /** Date -> "YYYY-MM-DD" (waktu lokal) untuk <input type="date">. */
@@ -149,12 +146,19 @@ function formatRange(from: Date, to: Date): string {
   const last = new Date(to.getTime() - 1);
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
   if (startOfDay(from).getTime() === startOfDay(last).getTime()) {
-    return from.toLocaleDateString('en-GB', { weekday: 'long', ...opts });
+    return from.toLocaleDateString('id-ID', { weekday: 'long', ...opts });
   }
   const fromOpts: Intl.DateTimeFormatOptions =
     from.getFullYear() === last.getFullYear() ? { day: 'numeric', month: 'short' } : opts;
-  return `${from.toLocaleDateString('en-GB', fromOpts)} – ${last.toLocaleDateString('en-GB', opts)}`;
+  return `${from.toLocaleDateString('id-ID', fromOpts)} – ${last.toLocaleDateString('id-ID', opts)}`;
 }
+
+/** Pilihan periode di dashboard: bulan ini, semua waktu, atau rentang tanggal sendiri. */
+const DASHBOARD_PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
+  { key: 'month', label: 'Bulan ini' },
+  { key: 'all', label: 'Semua waktu' },
+  { key: 'custom', label: 'Pilih tanggal' },
+];
 
 export function DashboardPage({
   onNavigate,
@@ -162,13 +166,14 @@ export function DashboardPage({
   onNavigate?: (target: DashboardNavTarget) => void;
 }) {
   const session = useAuthStore((state) => state.session);
-  const [periodKey, setPeriodKey] = useState<PeriodKey>('today');
+  const [periodKey, setPeriodKey] = useState<PeriodKey>('month');
   const [customFrom, setCustomFrom] = useState(() => toDateInput(new Date()));
   const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
-  const [pickedYear, setPickedYear] = useState(() => new Date().getFullYear());
   const [salesId, setSalesId] = useState<string>(ALL_SALES);
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
-  const [view, setView] = useState<'overview' | 'report'>('overview');
+  const [showPdf, setShowPdf] = useState(false);
+  const [showFreeGoods, setShowFreeGoods] = useState(false);
+  const [showCustomRange, setShowCustomRange] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
   // Segarkan "sekarang" tiap menit supaya "Hari ini" ikut berganti hari.
@@ -196,8 +201,9 @@ export function DashboardPage({
 
   const salesNameOf = useSalesNameOf();
   const salesOptions = useSalesOptions(allTransactions);
+  const bazaarOwnerIds = useBazaarOwnerIds();
 
-  // Transaksi paling lama: batas "All time" dan daftar tahun.
+  // Transaksi paling lama: batas "Semua waktu".
   const earliest = useMemo(() => {
     let min: Date | undefined;
     for (const t of allTransactions) {
@@ -207,26 +213,17 @@ export function DashboardPage({
     return min;
   }, [allTransactions]);
 
-  const yearOptions = useMemo(() => {
-    const thisYear = now.getFullYear();
-    const oldest = earliest ? Math.min(earliest.getFullYear(), thisYear) : thisYear;
-    const years: number[] = [];
-    for (let y = thisYear; y >= oldest; y--) years.push(y);
-    return years;
-  }, [earliest, now]);
-
   const period = useMemo(
     () =>
       getPeriod(periodKey, now, {
         custom: { from: fromDateInput(customFrom, now), to: fromDateInput(customTo, now) },
-        year: pickedYear,
         earliest,
       }),
-    [periodKey, now, customFrom, customTo, pickedYear, earliest]
+    [periodKey, now, customFrom, customTo, earliest]
   );
 
   const data = useMemo(() => {
-    const byChannel = filterByChannel(allTransactions, channelFilter);
+    const byChannel = filterByChannel(allTransactions, channelFilter, bazaarOwnerIds);
     const bySales =
       salesId === ALL_SALES
         ? byChannel
@@ -241,6 +238,12 @@ export function DashboardPage({
     const productRanking = rankProducts(currentTrx, productNameById);
     const allCurrentTrx = byChannel.filter((t) => inRange(t.createdAt, period.current));
     const salesRanking = rankSales(allCurrentTrx, salesIdOf, salesNameOf);
+    const refundsBySales = new Map<string, number>();
+    for (const t of allCurrentTrx) {
+      if (t.status !== 'refunded') continue;
+      const id = salesIdOf(t);
+      refundsBySales.set(id, (refundsBySales.get(id) ?? 0) + t.total);
+    }
 
     const today = startOfDay(now);
     const last28 = { from: addDays(today, -27), to: addDays(today, 1) };
@@ -254,14 +257,10 @@ export function DashboardPage({
       })
     );
 
-    const last30 = { from: addDays(today, -29), to: addDays(today, 1) };
     const receivable = receivables(bySales, now);
-    const stock = stockAlerts(products);
-    const slow = slowMovers(
-      products,
-      allTransactions.filter((t) => inRange(t.createdAt, last30))
-    );
-    const unprofitable = unprofitableProducts(products);
+    // Stok tidak dipakai (item unlimited) — tidak ada peringatan stok.
+    const stock: { out: Product[]; low: Product[] } = { out: [], low: [] };
+    const slow: Product[] = [];
 
     const activeSalesIds = new Set(salesRanking.map((r) => r.id));
     const idleSales =
@@ -288,7 +287,6 @@ export function DashboardPage({
       receivable,
       stock,
       slow,
-      unprofitable,
       peak,
       idleSales,
       staleTickets,
@@ -298,6 +296,9 @@ export function DashboardPage({
     });
 
     return {
+      filteredTrx: bySales,
+      currentTrx,
+      refundsBySales,
       current,
       previous,
       trend: buildTrend(currentTrx, previousTrx, period, now),
@@ -319,15 +320,45 @@ export function DashboardPage({
     period,
     salesId,
     channelFilter,
+    bazaarOwnerIds,
     salesNameOf,
     now,
   ]);
 
-  const { current, previous } = data;
+  const { current } = data;
+
+  // Rincian laporan (diskon, refund, free goods) untuk periode & filter yang sama.
+  const report = useMemo(
+    () => summarizeReport(data.currentTrx, products, salesNameOf),
+    [data.currentTrx, products, salesNameOf]
+  );
+
+  // Barang gratis periode ini per jenis.
+  const freeStats = useMemo(() => {
+    const byType: Record<'bonus' | 'tester' | 'gift', number> = { bonus: 0, tester: 0, gift: 0 };
+    for (const trx of data.currentTrx) {
+      if (trx.status === 'refunded') continue;
+      for (const item of trx.items) {
+        const type = freeTypeOf(item);
+        if (type) byType[type] += item.qty;
+      }
+    }
+    return { byType };
+  }, [data.currentTrx]);
+
   const navigate = (target: InsightTarget) => {
-    if (target === 'report') setView('report');
-    else onNavigate?.(target);
+    if (target === 'report') {
+      document.getElementById('dashboard-products')?.scrollIntoView({ behavior: 'smooth' });
+    } else onNavigate?.(target);
   };
+
+  const salesLabel =
+    salesId === ALL_SALES
+      ? 'Semua sales'
+      : salesOptions.find((o) => o.id === salesId)?.name ?? salesId;
+  const channelLabel = { all: 'Harian + Bazaar', sales: 'Penjualan harian', bazaar: 'Bazar' }[
+    channelFilter
+  ];
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
@@ -343,28 +374,24 @@ export function DashboardPage({
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
             <CalendarDays className="h-3.5 w-3.5" />
             {formatRange(period.current.from, period.current.to)}
-            {period.hasComparison && (
-              <>
-                <span className="text-slate-300">·</span>
-                compared with {formatRange(period.previous.from, period.previous.to)}
-              </>
-            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="tablist"
-            aria-label="Period"
+            aria-label="Periode"
             className="flex overflow-x-auto rounded-xl border border-slate-200 bg-white p-0.5"
           >
-            {PERIOD_OPTIONS.map((option) => (
+            {DASHBOARD_PERIOD_OPTIONS.map((option) => (
               <button
                 key={option.key}
                 type="button"
                 role="tab"
                 aria-selected={periodKey === option.key}
-                onClick={() => setPeriodKey(option.key)}
+                onClick={() =>
+                  option.key === 'custom' ? setShowCustomRange(true) : setPeriodKey(option.key)
+                }
                 className={`rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition ${
                   periodKey === option.key
                     ? 'bg-emerald-600 text-white'
@@ -375,222 +402,202 @@ export function DashboardPage({
               </button>
             ))}
           </div>
-          {periodKey === 'custom' && (
-            <div className="flex items-center gap-1 text-xs text-slate-500">
-              <input
-                type="date"
-                aria-label="From date"
-                value={customFrom}
-                max={toDateInput(now)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (!v) return;
-                  setCustomFrom(v);
-                  if (v > customTo) setCustomTo(v);
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
-              />
-              <span>–</span>
-              <input
-                type="date"
-                aria-label="To date"
-                value={customTo}
-                min={customFrom}
-                max={toDateInput(now)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (!v) return;
-                  setCustomTo(v);
-                  if (v < customFrom) setCustomFrom(v);
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700"
-              />
-            </div>
-          )}
-          {periodKey === 'year' && (
-            <select
-              aria-label="Year"
-              value={pickedYear}
-              onChange={(e) => setPickedYear(Number(e.target.value))}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
-            >
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+          {showCustomRange && (
+            <CustomRangeDialog
+              initialFrom={customFrom}
+              initialTo={customTo}
+              max={toDateInput(now)}
+              onClose={() => setShowCustomRange(false)}
+              onApply={(from, to) => {
+                setCustomFrom(from);
+                setCustomTo(to);
+                setPeriodKey('custom');
+                setShowCustomRange(false);
+              }}
+            />
           )}
           <ChannelFilterSelect value={channelFilter} onChange={setChannelFilter} />
           <SalesFilterSelect value={salesId} onChange={setSalesId} options={salesOptions} />
+          <div className="flex items-center gap-1.5 sm:ml-1 sm:border-l sm:border-slate-200 sm:pl-3">
+            <button
+              type="button"
+              onClick={() => setShowPdf(true)}
+              title="Unduh laporan PDF"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              PDF
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="flex gap-1 border-b border-slate-200">
-        {(
-          [
-            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            { id: 'report', label: 'Detailed Report', icon: ChartColumn },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = view === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setView(tab.id)}
-              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition ${
-                active
-                  ? 'border-emerald-600 text-emerald-700'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
+      {/* KPI */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <KpiCard
+          icon={Wallet}
+          label="Penjualan Bersih"
+          value={formatCurrency(current.netSales)}
+          hint={
+            report.totalDiscount > 0 || report.totalRefund > 0
+              ? [
+                  `Kotor ${formatCompact(report.grossSales)}`,
+                  report.totalDiscount > 0 ? `diskon −${formatCompact(report.totalDiscount)}` : '',
+                  report.totalRefund > 0 ? `refund −${formatCompact(report.totalRefund)}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : undefined
+          }
+          emphasis
+        />
+        <KpiCard
+          icon={Receipt}
+          label="Transaksi"
+          value={formatNumber(current.trxCount)}
+        />
+        <KpiCard
+          icon={ShoppingCart}
+          label="Rata-rata / Transaksi"
+          value={formatCurrency(current.avgTicket)}
+        />
+        <KpiCard
+          icon={Package}
+          label="Item Terjual"
+          value={formatNumber(current.itemsSold)}
+        />
+        <KpiCard
+          icon={Gift}
+          label="Bonus & Barang Gratis"
+          value={`${formatNumber(report.totalBonusQty)} item`}
+          hint={
+            report.totalBonusQty > 0
+              ? FREE_ITEM_TYPES.filter((t) => freeStats.byType[t] > 0)
+                  .map((t) => `${FREE_ITEM_LABELS[t]} ${formatNumber(freeStats.byType[t])}`)
+                  .join(' · ')
+              : 'Belum ada · tap untuk detail'
+          }
+          onClick={() => setShowFreeGoods(true)}
+        />
+        <KpiCard
+          icon={HandCoins}
+          label="Piutang (semua)"
+          value={formatCurrency(data.receivable.total)}
+          hint={
+            data.receivable.rows.length === 0
+              ? 'Semua invoice lunas'
+              : `${data.receivable.rows.length} invoice · ${data.receivable.overdueCount} > 7 hari`
+          }
+          tone={data.receivable.overdueCount > 0 ? 'warning' : 'neutral'}
+          onClick={() => navigate('transactions')}
+        />
       </div>
 
-      {view === 'report' ? (
-        <ReportsPage
-          embedded={{
-            range: period.current,
-            salesId,
-            channel: channelFilter,
-            periodLabel: `${period.label} (${formatRange(period.current.from, period.current.to)})`,
-          }}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <Card
+          className="xl:col-span-2"
+          title="Tren Penjualan"
+          subtitle={`Penjualan bersih per ${({ hour: 'jam', day: 'hari', month: 'bulan' } as Record<string, string>)[period.bucket] ?? period.bucket}`}
+        >
+          <TrendChart points={data.trend} bucket={period.bucket} />
+        </Card>
+
+        <Card title="Insight & Peringatan" subtitle="Dihitung otomatis dari data terbaru">
+          <InsightList insights={data.insights} onAction={navigate} />
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Card title="Peringkat Sales" subtitle={`${period.label} · semua sales`} icon={Trophy}>
+          <RankBars
+            rows={data.salesRanking}
+            highlightId={salesId === ALL_SALES ? undefined : salesId}
+            total={data.salesRanking.reduce((s, r) => s + r.value, 0)}
+            detail={(r) => {
+              const refund = data.refundsBySales.get(r.id) ?? 0;
+              return `${r.trxCount} trx · ${formatNumber(r.qty)} item${
+                refund > 0 ? ` · refund −${formatCompact(refund)}` : ''
+              }`;
+            }}
+            empty="Belum ada penjualan."
+          />
+        </Card>
+
+        <Card
+          id="dashboard-products"
+          title="Penjualan per Produk"
+          subtitle={`Berdasarkan pendapatan · ${data.productRanking.length} produk terjual`}
+          icon={Package}
+        >
+          <RankBars
+            rows={data.productRanking}
+            limit={6}
+            total={current.netSales}
+            detail={(r) => `${formatNumber(r.qty)} terjual · ${r.trxCount} trx`}
+            empty="Belum ada produk terjual."
+          />
+        </Card>
+
+        <div className="flex flex-col gap-4 lg:col-span-2 xl:col-span-1">
+          <Card title="Metode Pembayaran" subtitle="Uang diterima dari transaksi periode ini" icon={Wallet}>
+            <PaymentMix rows={data.payments} />
+          </Card>
+
+          <Card
+            title="Barang Gratis"
+            subtitle={`Tester / gift / bonus · ${formatNumber(report.totalBonusQty)} item`}
+            icon={Gift}
+            action={<LinkButton onClick={() => setShowFreeGoods(true)}>Detail</LinkButton>}
+          >
+            <FreeGoods rows={report.bonusRows} />
+          </Card>
+        </div>
+
+        <Card
+          className="lg:col-span-2"
+          title="Jam Ramai"
+          subtitle="Penjualan bersih per hari & jam · 4 minggu terakhir"
+          icon={Clock}
+        >
+          <Heatmap heat={data.heat} />
+        </Card>
+
+        <Card
+          title="Piutang"
+          subtitle="Invoice belum lunas, terlama dulu"
+          icon={HandCoins}
+          action={
+            data.receivable.rows.length > 0 ? (
+              <LinkButton onClick={() => navigate('transactions')}>Struk</LinkButton>
+            ) : undefined
+          }
+        >
+          <Receivables data={data.receivable} salesNameOf={salesNameOf} />
+        </Card>
+
+      </div>
+
+      {showPdf && (
+        <ReportPdfModal
+          transactions={data.filteredTrx}
+          products={products}
+          salesNameOf={salesNameOf}
+          salesLabel={salesLabel}
+          channelLabel={channelLabel}
+          preparedBy={session?.displayName ?? 'Admin'}
+          initialRange={period.current}
+          onClose={() => setShowPdf(false)}
         />
-      ) : (
-        <>
-          {/* KPI */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <KpiCard
-              icon={Wallet}
-              label="Net Sales"
-              value={formatCurrency(current.netSales)}
-              change={period.hasComparison ? percentChange(current.netSales, previous.netSales) : undefined}
-              compareLabel={period.compareLabel}
-              emphasis
-            />
-            <KpiCard
-              icon={Receipt}
-              label="Transactions"
-              value={formatNumber(current.trxCount)}
-              change={period.hasComparison ? percentChange(current.trxCount, previous.trxCount) : undefined}
-              compareLabel={period.compareLabel}
-            />
-            <KpiCard
-              icon={ShoppingCart}
-              label="Average / Transaction"
-              value={formatCurrency(current.avgTicket)}
-              change={period.hasComparison ? percentChange(current.avgTicket, previous.avgTicket) : undefined}
-              compareLabel={period.compareLabel}
-            />
-            <KpiCard
-              icon={Coins}
-              label="Gross Profit (Est.)"
-              value={formatCurrency(current.grossProfit)}
-              change={period.hasComparison ? percentChange(current.grossProfit, previous.grossProfit) : undefined}
-              compareLabel={period.compareLabel}
-              hint={`Margin ${Math.round(current.margin * 100)}%`}
-            />
-            <KpiCard
-              icon={Package}
-              label="Items Sold"
-              value={formatNumber(current.itemsSold)}
-              change={period.hasComparison ? percentChange(current.itemsSold, previous.itemsSold) : undefined}
-              compareLabel={period.compareLabel}
-            />
-            <KpiCard
-              icon={HandCoins}
-              label="Receivables (all)"
-              value={formatCurrency(data.receivable.total)}
-              hint={
-                data.receivable.rows.length === 0
-                  ? 'All invoices paid'
-                  : `${data.receivable.rows.length} invoice · ${data.receivable.overdueCount} > 7 days`
-              }
-              tone={data.receivable.overdueCount > 0 ? 'warning' : 'neutral'}
-              onClick={() => navigate('transactions')}
-            />
-          </div>
+      )}
 
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-            <Card
-              className="xl:col-span-2"
-              title="Sales Trend"
-              subtitle={`Net sales per ${period.bucket}`}
-            >
-              <TrendChart
-                points={data.trend}
-                bucket={period.bucket}
-                compareLabel={period.hasComparison ? period.compareLabel : ''}
-              />
-            </Card>
-
-            <Card title="Insights & Alerts" subtitle="Calculated automatically from the latest data">
-              <InsightList insights={data.insights} onAction={navigate} />
-            </Card>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            <Card title="Sales Ranking" subtitle={`${period.label} · all sales`} icon={Trophy}>
-              <RankBars
-                rows={data.salesRanking}
-                highlightId={salesId === ALL_SALES ? undefined : salesId}
-                total={data.salesRanking.reduce((s, r) => s + r.value, 0)}
-                detail={(r) => `${r.trxCount} trx · profit ${formatCompact(r.profit)}`}
-                empty="No sales yet."
-              />
-            </Card>
-
-            <Card title="Best-Selling Products" subtitle="By revenue" icon={Package}>
-              <RankBars
-                rows={data.productRanking.slice(0, 6)}
-                total={current.netSales}
-                detail={(r) => `${formatNumber(r.qty)} sold · profit ${formatCompact(r.profit)}`}
-                empty="No products sold yet."
-              />
-            </Card>
-
-            <Card title="Payment Methods" subtitle="Money received from this period's transactions" icon={Wallet}>
-              <PaymentMix rows={data.payments} />
-            </Card>
-
-            <Card
-              className="lg:col-span-2"
-              title="Peak Hours"
-              subtitle="Net sales by day & hour · last 4 weeks"
-              icon={Clock}
-            >
-              <Heatmap heat={data.heat} />
-            </Card>
-
-            <Card
-              title="Receivables"
-              subtitle="Unpaid invoices, oldest first"
-              icon={HandCoins}
-              action={
-                data.receivable.rows.length > 0 ? (
-                  <LinkButton onClick={() => navigate('transactions')}>Receipts</LinkButton>
-                ) : undefined
-              }
-            >
-              <Receivables data={data.receivable} salesNameOf={salesNameOf} />
-            </Card>
-
-            <Card
-              className="lg:col-span-2 xl:col-span-3"
-              title="Stock Alerts"
-              icon={TriangleAlert}
-              action={<LinkButton onClick={() => navigate('products')}>Manage items</LinkButton>}
-            >
-              <StockAlerts out={data.stock.out} low={data.stock.low} />
-            </Card>
-          </div>
-        </>
+      {showFreeGoods && (
+        <FreeGoodsDetailModal
+          transactions={data.currentTrx}
+          products={products}
+          salesNameOf={salesNameOf}
+          periodLabel={`${formatRange(period.current.from, period.current.to)} · ${channelLabel} · ${salesLabel}`}
+          onClose={() => setShowFreeGoods(false)}
+        />
       )}
     </div>
   );
@@ -599,6 +606,7 @@ export function DashboardPage({
 /* ---------- Komponen kecil ---------- */
 
 function Card({
+  id,
   title,
   subtitle,
   icon: Icon,
@@ -606,6 +614,7 @@ function Card({
   className = '',
   children,
 }: {
+  id?: string;
   title: string;
   subtitle?: string;
   icon?: typeof Package;
@@ -614,7 +623,10 @@ function Card({
   children: ReactNode;
 }) {
   return (
-    <section className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs ${className}`}>
+    <section
+      id={id}
+      className={`scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs ${className}`}
+    >
       <div className="mb-3 flex items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
@@ -643,12 +655,116 @@ function LinkButton({ onClick, children }: { onClick: () => void; children: Reac
   );
 }
 
+function CustomRangeDialog({
+  initialFrom,
+  initialTo,
+  max,
+  onClose,
+  onApply,
+}: {
+  initialFrom: string;
+  initialTo: string;
+  max: string;
+  onClose: () => void;
+  onApply: (from: string, to: string) => void;
+}) {
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const inputClass =
+    'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-label="Rentang tanggal"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="h-4 w-4 text-emerald-600" />
+            <h3 className="text-sm font-semibold text-slate-900">Rentang tanggal</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-3 px-4 py-4">
+          <label className="space-y-1 text-xs font-medium text-slate-600">
+            <span>From</span>
+            <input
+              type="date"
+              aria-label="Dari tanggal"
+              value={from}
+              max={max}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (!v) return;
+                setFrom(v);
+                if (v > to) setTo(v);
+              }}
+              className={inputClass}
+            />
+          </label>
+          <label className="space-y-1 text-xs font-medium text-slate-600">
+            <span>To</span>
+            <input
+              type="date"
+              aria-label="Sampai tanggal"
+              value={to}
+              min={from}
+              max={max}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (!v) return;
+                setTo(v);
+                if (v < from) setFrom(v);
+              }}
+              className={inputClass}
+            />
+          </label>
+        </div>
+        <div className="flex justify-end gap-2 border-t border-slate-100 px-4 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={() => onApply(from, to)}
+            className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+          >
+            Terapkan
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function KpiCard({
   icon: Icon,
   label,
   value,
-  change,
-  compareLabel,
   hint,
   emphasis,
   tone = 'neutral',
@@ -657,8 +773,6 @@ function KpiCard({
   icon: typeof Package;
   label: string;
   value: string;
-  change?: number | null;
-  compareLabel?: string;
   hint?: string;
   emphasis?: boolean;
   tone?: 'neutral' | 'warning';
@@ -673,7 +787,9 @@ function KpiCard({
   return (
     <Wrapper
       {...(onClick ? { type: 'button' as const, onClick } : {})}
-      className={`rounded-xl border p-3.5 text-left ${border} ${onClick ? 'transition hover:shadow-sm' : ''}`}
+      className={`rounded-xl border p-3.5 text-left ${border} ${
+        onClick ? 'cursor-pointer transition hover:-translate-y-0.5 hover:shadow-md' : ''
+      }`}
     >
       <p className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
         <Icon className="h-3.5 w-3.5 text-slate-400" />
@@ -682,47 +798,15 @@ function KpiCard({
       <p className="mt-1 truncate text-lg font-bold text-slate-900" title={value}>
         {value}
       </p>
-      {change !== undefined && (
-        <p className="mt-1 text-[11px]" title={compareLabel}>
-          <ChangeBadge change={change} />
-        </p>
-      )}
       {hint && <p className="mt-1 text-[11px] text-slate-500">{hint}</p>}
     </Wrapper>
   );
 }
 
-function ChangeBadge({ change }: { change: number | null }) {
-  if (change === null) {
-    return (
-      <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
-        <TrendingUp className="h-3 w-3" /> New
-      </span>
-    );
-  }
-  const pctText = `${Math.abs(Math.round(change * 100))}%`;
-  if (Math.abs(change) < 0.005) {
-    return (
-      <span className="inline-flex items-center gap-0.5 font-medium text-slate-500">
-        <Minus className="h-3 w-3" /> Stable
-      </span>
-    );
-  }
-  return change > 0 ? (
-    <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
-      <TrendingUp className="h-3 w-3" /> up {pctText}
-    </span>
-  ) : (
-    <span className="inline-flex items-center gap-0.5 font-semibold text-rose-700">
-      <TrendingDown className="h-3 w-3" /> down {pctText}
-    </span>
-  );
-}
-
 const TONE_STYLE = {
-  critical: { icon: OctagonAlert, color: 'text-rose-600', bg: 'bg-rose-50', label: 'Critical' },
-  warning: { icon: TriangleAlert, color: 'text-amber-600', bg: 'bg-amber-50', label: 'Warning' },
-  good: { icon: CircleCheck, color: 'text-emerald-600', bg: 'bg-emerald-50', label: 'Good' },
+  critical: { icon: OctagonAlert, color: 'text-rose-600', bg: 'bg-rose-50', label: 'Kritis' },
+  warning: { icon: TriangleAlert, color: 'text-amber-600', bg: 'bg-amber-50', label: 'Peringatan' },
+  good: { icon: CircleCheck, color: 'text-emerald-600', bg: 'bg-emerald-50', label: 'Baik' },
   info: { icon: Lightbulb, color: 'text-sky-600', bg: 'bg-sky-50', label: 'Info' },
 } as const;
 
@@ -738,7 +822,7 @@ function InsightList({
     return (
       <div className="flex flex-col items-center gap-2 py-8 text-center text-xs text-slate-500">
         <CircleCheck className="h-6 w-6 text-emerald-500" />
-        All good. Nothing needs attention yet.
+        Semua aman. Belum ada yang perlu diperhatikan.
       </div>
     );
   }
@@ -776,7 +860,7 @@ function InsightList({
           onClick={() => setExpanded((v) => !v)}
           className="w-full rounded-lg py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
         >
-          {expanded ? 'Show less' : `Show all (${insights.length})`}
+          {expanded ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${insights.length})`}
         </button>
       )}
     </div>
@@ -786,14 +870,12 @@ function InsightList({
 function TrendChart({
   points,
   bucket,
-  compareLabel,
 }: {
   points: TrendPoint[];
   bucket: BucketUnit;
-  compareLabel: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const rawMax = Math.max(0, ...points.map((p) => Math.max(p.value, p.previous)));
+  const rawMax = Math.max(0, ...points.map((p) => p.value));
   const max = niceMax(rawMax);
   const hasData = rawMax > 0;
   const labelStep = points.length > 16 ? Math.ceil(points.length / 10) : bucket === 'hour' ? 3 : 1;
@@ -801,18 +883,7 @@ function TrendChart({
 
   return (
     <div>
-      <div className="mb-2 flex items-center gap-4 text-[11px] text-slate-600">
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600" /> This period
-        </span>
-        {compareLabel && (
-          <span className="flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full bg-slate-400" /> Comparison ({compareLabel.replace(/^vs /, '')})
-          </span>
-        )}
-      </div>
-
-      <div className="relative h-52 pl-11" onMouseLeave={() => setHover(null)}>
+      <div className="relative mt-2 h-52 pl-11" onMouseLeave={() => setHover(null)}>
         {/* Grid & sumbu Y */}
         {[1, 0.5, 0].map((ratio) => (
           <div
@@ -829,7 +900,6 @@ function TrendChart({
         <div className="absolute inset-0 left-11 flex items-end">
           {points.map((p, i) => {
             const h = (p.value / max) * 100;
-            const prevH = (p.previous / max) * 100;
             const active = hover === i;
             return (
               <button
@@ -849,12 +919,6 @@ function TrendChart({
                     style={{ height: `max(${h}%, 2px)` }}
                   />
                 )}
-                {p.previous > 0 && (
-                  <span
-                    className="absolute left-1/2 h-0.5 w-[85%] max-w-8 -translate-x-1/2 rounded-full bg-slate-400 ring-2 ring-white"
-                    style={{ bottom: `calc(${prevH}% - 1px)` }}
-                  />
-                )}
               </button>
             );
           })}
@@ -869,11 +933,11 @@ function TrendChart({
           >
             <p className="font-semibold text-slate-900">{hovered.title}</p>
             {hovered.future ? (
-              <p className="text-slate-500">Not yet</p>
+              <p className="text-slate-500">Belum</p>
             ) : (
               <>
                 <p className="mt-1 flex justify-between gap-2 text-slate-700">
-                  <span>This period</span>
+                  <span>Penjualan bersih</span>
                   <span className="font-semibold">{formatCurrency(hovered.value)}</span>
                 </p>
                 <p className="flex justify-between gap-2 text-slate-500">
@@ -881,18 +945,12 @@ function TrendChart({
                 </p>
               </>
             )}
-            {compareLabel && (
-              <p className="mt-0.5 flex justify-between gap-2 text-slate-500">
-                <span>Comparison</span>
-                <span>{formatCurrency(hovered.previous)}</span>
-              </p>
-            )}
           </div>
         )}
 
         {!hasData && (
           <div className="absolute inset-0 left-11 flex items-center justify-center text-xs text-slate-400">
-            No sales in this period yet.
+            Belum ada penjualan pada periode ini.
           </div>
         )}
       </div>
@@ -906,28 +964,24 @@ function TrendChart({
       </div>
 
       <details className="mt-2 text-[11px] text-slate-500">
-        <summary className="cursor-pointer select-none">View as table</summary>
+        <summary className="cursor-pointer select-none">Lihat sebagai tabel</summary>
         <div className="mt-2 max-h-48 overflow-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="border-b border-slate-200">
-                <th className="py-1">{bucket === 'hour' ? 'Hour' : bucket === 'month' ? 'Month' : 'Date'}</th>
-                <th className="py-1 text-right">Transactions</th>
-                <th className="py-1 text-right">Net Sales</th>
-                {compareLabel && <th className="py-1 text-right">Comparison</th>}
+                <th className="py-1">{bucket === 'hour' ? 'Jam' : bucket === 'month' ? 'Bulan' : 'Tanggal'}</th>
+                <th className="py-1 text-right">Transaksi</th>
+                <th className="py-1 text-right">Penjualan Bersih</th>
               </tr>
             </thead>
             <tbody>
               {points
-                .filter((p) => p.value > 0 || p.previous > 0)
+                .filter((p) => p.value > 0)
                 .map((p) => (
                   <tr key={p.key} className="border-b border-slate-50 text-slate-700">
                     <td className="py-1">{p.title}</td>
                     <td className="py-1 text-right">{p.trxCount}</td>
                     <td className="py-1 text-right">{formatCurrency(p.value)}</td>
-                    {compareLabel && (
-                      <td className="py-1 text-right">{formatCurrency(p.previous)}</td>
-                    )}
                   </tr>
                 ))}
             </tbody>
@@ -944,51 +998,106 @@ function RankBars({
   detail,
   empty,
   highlightId,
+  limit,
 }: {
   rows: RankRow[];
   total: number;
   detail: (row: RankRow) => string;
   empty: string;
   highlightId?: string;
+  /** Tampilkan N teratas dulu, sisanya lewat tombol "Show all". */
+  limit?: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (rows.length === 0) {
     return <p className="py-6 text-center text-xs text-slate-400">{empty}</p>;
   }
   const max = rows[0].value || 1;
+  const collapsible = limit !== undefined && rows.length > limit;
+  const visible = collapsible && !expanded ? rows.slice(0, limit) : rows;
   return (
-    <ol className="space-y-2.5">
-      {rows.map((row, i) => {
-        const highlighted = highlightId === row.id;
-        const share = total > 0 ? Math.round((row.value / total) * 100) : 0;
-        return (
-          <li key={row.id} className={highlighted ? 'rounded-lg bg-emerald-50 p-1.5' : ''}>
-            <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="min-w-0 truncate font-semibold text-slate-800">
-                <span className="mr-1.5 text-slate-400">{i + 1}.</span>
-                {row.name}
-              </span>
-              <span className="shrink-0 font-bold text-slate-900">{formatCurrency(row.value)}</span>
+    <div>
+      <ol className={`space-y-2.5 ${expanded ? 'max-h-[28rem] overflow-y-auto pr-1' : ''}`}>
+        {visible.map((row, i) => {
+          const highlighted = highlightId === row.id;
+          const share = total > 0 ? Math.round((row.value / total) * 100) : 0;
+          return (
+            <li key={row.id} className={highlighted ? 'rounded-lg bg-emerald-50 p-1.5' : ''}>
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate font-semibold text-slate-800">
+                  <span className="mr-1.5 text-slate-400">{i + 1}.</span>
+                  {row.name}
+                </span>
+                <span className="shrink-0 font-bold text-slate-900">{formatCurrency(row.value)}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-emerald-600"
+                  style={{ width: `${Math.max(2, (row.value / max) * 100)}%` }}
+                />
+              </div>
+              <p className="mt-0.5 text-[10px] text-slate-500">
+                {detail(row)} · {share}%
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+      {collapsible && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-2 w-full rounded-lg py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+        >
+          {expanded ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${rows.length})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FreeGoods({ rows }: { rows: ReportFreeRow[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (rows.length === 0) {
+    return <p className="py-4 text-center text-xs text-slate-400">Tidak ada barang gratis yang keluar pada periode ini.</p>;
+  }
+  const visible = expanded ? rows : rows.slice(0, 4);
+  return (
+    <div>
+      <ul className="divide-y divide-slate-100 text-xs">
+        {visible.map((row) => (
+          <li key={row.id} className="flex items-center justify-between gap-2 py-2">
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-slate-800">{row.name}</p>
+              <p className="text-[10px] text-slate-500">
+                {FREE_ITEM_TYPES.filter((t) => row.byType[t] > 0)
+                  .map((t) => `${FREE_ITEM_LABELS[t]}: ${row.byType[t]}`)
+                  .join(' · ')}
+              </p>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-emerald-600"
-                style={{ width: `${Math.max(2, (row.value / max) * 100)}%` }}
-              />
-            </div>
-            <p className="mt-0.5 text-[10px] text-slate-500">
-              {detail(row)} · {share}%
-            </p>
+            <span className="shrink-0 font-bold text-emerald-700">
+              {row.qty} item
+            </span>
           </li>
-        );
-      })}
-    </ol>
+        ))}
+      </ul>
+      {rows.length > 4 && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1 w-full rounded-lg py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+        >
+          {expanded ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${rows.length})`}
+        </button>
+      )}
+    </div>
   );
 }
 
 function PaymentMix({ rows }: { rows: { method: PaymentMethod; amount: number }[] }) {
   const total = rows.reduce((s, r) => s + r.amount, 0);
   if (total === 0) {
-    return <p className="py-6 text-center text-xs text-slate-400">No payments yet.</p>;
+    return <p className="py-6 text-center text-xs text-slate-400">Belum ada pembayaran.</p>;
   }
   return (
     <div>
@@ -1041,7 +1150,7 @@ function Heatmap({ heat }: { heat: ReturnType<typeof salesHeatmap> }) {
   const hoveredCell = hover ? heat.cells[hover.day][hover.hour] : null;
 
   if (heat.max === 0) {
-    return <p className="py-6 text-center text-xs text-slate-400">No data for the last 4 weeks.</p>;
+    return <p className="py-6 text-center text-xs text-slate-400">Belum ada data 4 minggu terakhir.</p>;
   }
 
   return (
@@ -1089,7 +1198,7 @@ function Heatmap({ heat }: { heat: ReturnType<typeof salesHeatmap> }) {
               · {formatCurrency(hoveredCell.total)} · {hoveredCell.count} transactions
             </>
           ) : (
-            <span className="text-slate-400">Hover / tap a cell for details</span>
+            <span className="text-slate-400">Arahkan / tap sel untuk detail</span>
           )}
         </p>
         <div className="flex items-center gap-1 text-slate-500">
@@ -1115,7 +1224,7 @@ function Receivables({
     return (
       <div className="flex flex-col items-center gap-2 py-6 text-center text-xs text-slate-500">
         <CircleCheck className="h-6 w-6 text-emerald-500" />
-        No receivables. All invoices are paid.
+        Tidak ada piutang. Semua invoice lunas.
       </div>
     );
   }
@@ -1158,58 +1267,12 @@ function Receivables({
                   row.ageDays > 30 ? 'text-rose-700' : row.ageDays > 7 ? 'text-amber-700' : 'text-slate-500'
                 }`}
               >
-                {row.ageDays === 0 ? 'today' : `${row.ageDays} days`}
+                {row.ageDays === 0 ? 'today' : `${row.ageDays} hari`}
               </p>
             </div>
           </li>
         ))}
       </ul>
-    </div>
-  );
-}
-
-function StockAlerts({ out, low }: { out: Product[]; low: Product[] }) {
-  if (out.length === 0 && low.length === 0) {
-    return (
-      <div className="flex items-center gap-2 py-3 text-xs text-slate-500">
-        <CircleCheck className="h-5 w-5 text-emerald-500" />
-        All products are well stocked.
-      </div>
-    );
-  }
-  const rows = [
-    ...out.map((p) => ({ p, status: 'out' as const })),
-    ...low.map((p) => ({ p, status: 'low' as const })),
-  ].slice(0, 12);
-  return (
-    <div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {rows.map(({ p, status }) => (
-          <div
-            key={p.id}
-            className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
-              status === 'out' ? 'bg-rose-50' : 'bg-amber-50'
-            }`}
-          >
-            <span className="flex min-w-0 items-center gap-1.5">
-              {status === 'out' ? (
-                <OctagonAlert className="h-3.5 w-3.5 shrink-0 text-rose-600" aria-label="Out of stock" />
-              ) : (
-                <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-label="Low stock" />
-              )}
-              <span className="truncate font-medium text-slate-800">{p.name}</span>
-            </span>
-            <span className="shrink-0 font-semibold text-slate-900">
-              {status === 'out' ? 'Out of stock' : `${formatNumber(p.stock)} left`}
-            </span>
-          </div>
-        ))}
-      </div>
-      {out.length + low.length > rows.length && (
-        <p className="mt-2 text-[11px] text-slate-500">
-          +{out.length + low.length - rows.length} more products
-        </p>
-      )}
     </div>
   );
 }

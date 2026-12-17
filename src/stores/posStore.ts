@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   db,
   type CartItem,
+  type FreeItemType,
   type ModifierOption,
   type OpenTicket,
   type PaymentEntry,
@@ -12,6 +13,7 @@ import {
   type TransactionRecord,
 } from '../db/schema';
 import { lineGrossOf } from '../services/lineAmount';
+import { FREE_ITEM_LABELS, freeLineId } from '../services/freeItem';
 import { receiptCodeFor } from '../auth/session';
 import { getCurrentSession } from './authStore';
 
@@ -68,6 +70,8 @@ interface PosState {
     unitPrice?: number,
     pricing?: LinePricing
   ) => void;
+  /** Tambah barang gratis (Rp 0) untuk berita acara: bonus, tester, atau gift. */
+  addFreeItem: (product: Product, type: FreeItemType, qty?: number) => void;
   updateQty: (lineId: string, delta: number) => void;
   setItemQty: (lineId: string, qty: number) => void;
   /** Ubah berat total (kg) baris yang harganya per kg. */
@@ -280,6 +284,45 @@ export const usePosStore = create<PosState>((set, get) => ({
         discountAmount: 0,
       };
 
+      return { items: [...state.items, newItem] };
+    });
+  },
+
+  addFreeItem: (product, type, qty = 1) => {
+    const soldBy = product.soldBy ?? 'each';
+    const rawQty = Number.isFinite(qty) && qty > 0 ? qty : 1;
+    const qtyToAdd =
+      soldBy === 'weight' ? roundToThreeDecimals(rawQty) : Math.max(1, Math.round(rawQty));
+    const lineId = freeLineId(product.id, type);
+    const productName = `${product.name} (${FREE_ITEM_LABELS[type]})`;
+
+    set((state) => {
+      const existing = state.items.find((i) => i.lineId === lineId);
+      if (existing) {
+        const nextQty =
+          existing.soldBy === 'weight'
+            ? roundToThreeDecimals(existing.qty + qtyToAdd)
+            : Math.round(existing.qty + qtyToAdd);
+        return {
+          items: state.items.map((i) =>
+            i.lineId === lineId
+              ? { ...i, qty: nextQty, unitPrice: 0, productName, isBonus: true, freeType: type }
+              : i
+          ),
+        };
+      }
+      const newItem: CartItem = {
+        lineId,
+        productId: product.id,
+        productName,
+        unitPrice: 0,
+        unitCost: product.cost,
+        qty: qtyToAdd,
+        soldBy,
+        discountAmount: 0,
+        isBonus: true,
+        freeType: type,
+      };
       return { items: [...state.items, newItem] };
     });
   },
@@ -498,7 +541,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       channel: activeChannel,
     } = get();
     if (items.length === 0) {
-      throw new Error('The cart is empty.');
+      throw new Error('Keranjang kosong.');
     }
 
     const totals = calculateCartTotals(items, orderDiscountAmount, taxRate);
@@ -545,7 +588,7 @@ export const usePosStore = create<PosState>((set, get) => ({
           taxAmount: totals.taxAmount,
           total: totals.total,
           totalCost: totals.totalCost,
-          // payments kosong = "Quotation": dokumen dibuat berstatus Not Paid.
+          // payments kosong = "Penawaran": dokumen dibuat berstatus Not Paid.
           payments: payments.map((p) => ({
             ...p,
             paidAt: p.paidAt ?? now,

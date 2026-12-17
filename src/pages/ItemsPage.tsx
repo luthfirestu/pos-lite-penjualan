@@ -12,7 +12,6 @@ import {
   Check,
   X,
   Search,
-  AlertTriangle,
 } from 'lucide-react';
 import {
   db,
@@ -33,10 +32,10 @@ const SUB_TABS: readonly {
   label: string;
   icon: typeof Package;
 }[] = [
-  { id: 'list', label: 'List Items', icon: Package },
-  { id: 'category', label: 'Category', icon: FolderOpen },
-  { id: 'modifiers', label: 'Modifiers', icon: SlidersHorizontal },
-  { id: 'discounts', label: 'Discounts', icon: Percent },
+  { id: 'list', label: 'Daftar Item', icon: Package },
+  { id: 'category', label: 'Kategori', icon: FolderOpen },
+  { id: 'modifiers', label: 'Modifier', icon: SlidersHorizontal },
+  { id: 'discounts', label: 'Diskon', icon: Percent },
 ];
 
 const POS_COLORS = [
@@ -51,10 +50,10 @@ const POS_COLORS = [
 ];
 
 const POS_SHAPES: { id: PosShape; label: string }[] = [
-  { id: 'rounded', label: 'Rounded' },
-  { id: 'square', label: 'Square' },
-  { id: 'pill', label: 'Pill' },
-  { id: 'circle', label: 'Circle' },
+  { id: 'rounded', label: 'Membulat' },
+  { id: 'square', label: 'Kotak' },
+  { id: 'pill', label: 'Kapsul' },
+  { id: 'circle', label: 'Lingkaran' },
 ];
 
 function formatCurrency(value: number): string {
@@ -95,14 +94,10 @@ export function ItemsPage() {
   const [itemCategoryId, setItemCategoryId] = useState('');
   const [soldBy, setSoldBy] = useState<SoldBy>('each');
   const [price, setPrice] = useState('');
-  const [cost, setCost] = useState('');
   const [sku, setSku] = useState('');
   const [barcode, setBarcode] = useState('');
 
   // Inventory
-  const [trackStock, setTrackStock] = useState(true);
-  const [inStock, setInStock] = useState('0');
-  const [lowStock, setLowStock] = useState('5');
 
   // Representation on POS
   const [repMode, setRepMode] = useState<'color_shape' | 'image'>('color_shape');
@@ -228,12 +223,12 @@ export function ItemsPage() {
 
   const searchPlaceholder =
     activeSubTab === 'list'
-      ? 'Search item, SKU, barcode...'
+      ? 'Cari item, SKU, barcode...'
       : activeSubTab === 'category'
-      ? 'Search category...'
+      ? 'Cari kategori...'
       : activeSubTab === 'modifiers'
-      ? 'Search modifier or option...'
-      : 'Search discount...';
+      ? 'Cari modifier atau opsi...'
+      : 'Cari diskon...';
 
   // --- ITEM HELPERS ---
   const resetItemForm = () => {
@@ -242,12 +237,8 @@ export function ItemsPage() {
     setItemCategoryId(categories[0]?.id ?? '');
     setSoldBy('each');
     setPrice('');
-    setCost('');
     setSku('');
     setBarcode('');
-    setTrackStock(true);
-    setInStock('0');
-    setLowStock('5');
     setRepMode('color_shape');
     setPosColor('#059669');
     setPosShape('rounded');
@@ -274,12 +265,8 @@ export function ItemsPage() {
     setItemCategoryId(product.categoryId);
     setSoldBy(product.soldBy ?? 'each');
     setPrice(String(product.price));
-    setCost(String(product.cost));
     setSku(product.sku);
     setBarcode(product.barcode ?? '');
-    setTrackStock(product.trackStock);
-    setInStock(String(product.stock));
-    setLowStock(String(product.lowStockThreshold));
     setRepMode(product.posRepresentation?.mode ?? 'color_shape');
     setPosColor(product.posRepresentation?.color ?? '#059669');
     setPosShape(product.posRepresentation?.shape ?? 'rounded');
@@ -406,11 +393,6 @@ export function ItemsPage() {
     try {
       const now = new Date().toISOString();
       const parsedPrice = Math.max(0, Number(price) || 0);
-      const parsedCost = Math.max(0, Number(cost) || 0);
-      const parsedStock = trackStock ? Math.max(0, Number(inStock) || 0) : 0;
-      const parsedLowStock = trackStock
-        ? Math.max(0, Number(lowStock) || 0)
-        : 0;
 
       const representation = {
         mode: repMode,
@@ -426,12 +408,12 @@ export function ItemsPage() {
             categoryId: effectiveCategoryId,
             soldBy,
             price: parsedPrice,
-            cost: parsedCost,
             sku: sku.trim() || editingProduct.sku,
             barcode: barcode.trim() || undefined,
-            trackStock,
-            stock: parsedStock,
-            lowStockThreshold: parsedLowStock,
+            // Stok tidak dipakai: item selalu unlimited.
+            trackStock: false,
+            stock: 0,
+            lowStockThreshold: 0,
             posRepresentation: representation,
             updatedAt: now,
             syncStatus: 'pending',
@@ -442,12 +424,13 @@ export function ItemsPage() {
             categoryId: effectiveCategoryId,
             soldBy,
             price: parsedPrice,
-            cost: parsedCost,
+            // Harga produksi tidak dicatat (aplikasi hanya untuk pencatatan penjualan).
+            cost: 0,
             sku: sku.trim() || `SKU-${Math.floor(100 + Math.random() * 900)}`,
             barcode: barcode.trim() || undefined,
-            trackStock,
-            stock: parsedStock,
-            lowStockThreshold: parsedLowStock,
+            trackStock: false,
+            stock: 0,
+            lowStockThreshold: 0,
             variants: [],
             posRepresentation: representation,
             updatedAt: now,
@@ -869,12 +852,12 @@ export function ItemsPage() {
 
   const floatingAddLabel =
     activeSubTab === 'list'
-      ? 'Add Item'
+      ? 'Tambah Item'
       : activeSubTab === 'category'
-      ? 'Add Category'
+      ? 'Tambah Kategori'
       : activeSubTab === 'modifiers'
-      ? 'Add Modifier'
-      : 'Add Discount';
+      ? 'Tambah Modifier'
+      : 'Tambah Diskon';
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 pb-20">
@@ -899,7 +882,7 @@ export function ItemsPage() {
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
+                aria-label="Hapus pencarian"
                 className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700"
               >
                 <X className="h-3.5 w-3.5" />
@@ -950,31 +933,27 @@ export function ItemsPage() {
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500">
                 <th className="px-4 py-3">Item</th>
-                <th className="px-4 py-3">Category</th>
-                <th className="px-4 py-3">Sold By</th>
-                <th className="px-4 py-3">Price / Cost</th>
-                <th className="px-4 py-3">Stock</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <th className="px-4 py-3">Kategori</th>
+                <th className="px-4 py-3">Dijual Per</th>
+                <th className="px-4 py-3">Harga / Modal</th>
+                <th className="px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredProducts.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={5}
                     className="px-4 py-8 text-center text-slate-400"
                   >
                     {normalizedQuery
-                      ? 'No matching items found.'
-                      : 'No items yet. Tap + to create a new item.'}
+                      ? 'Item tidak ditemukan.'
+                      : 'Belum ada item. Tap + untuk membuat item baru.'}
                   </td>
                 </tr>
               ) : (
                 filteredProducts.map((product) => {
                   const cat = categoryMap.get(product.categoryId);
-                  const isLow =
-                    product.trackStock &&
-                    product.stock <= product.lowStockThreshold;
                   return (
                     <tr
                       key={product.id}
@@ -1013,7 +992,7 @@ export function ItemsPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-slate-700">
-                        {cat?.name ?? 'General'}
+                        {cat?.name ?? 'Umum'}
                       </td>
                       <td className="px-4 py-3 capitalize text-slate-600">
                         {product.soldBy ?? 'each'}
@@ -1022,25 +1001,6 @@ export function ItemsPage() {
                         <p className="font-semibold text-emerald-700">
                           {formatCurrency(product.price)}
                         </p>
-                        <p className="text-[11px] text-slate-400">
-                          Cost: {formatCurrency(product.cost)}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        {product.trackStock ? (
-                          <span
-                            className={`inline-flex items-center gap-1 font-semibold ${
-                              isLow ? 'text-amber-600' : 'text-slate-800'
-                            }`}
-                          >
-                            {isLow && (
-                              <AlertTriangle className="h-3.5 w-3.5" />
-                            )}
-                            {product.stock}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">Untracked</span>
-                        )}
                       </td>
                       <td
                         className="px-4 py-3 text-right"
@@ -1052,7 +1012,7 @@ export function ItemsPage() {
                           className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-rose-700 hover:bg-rose-100"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          <span>Delete</span>
+                          <span>Hapus</span>
                         </button>
                       </td>
                     </tr>
@@ -1074,8 +1034,8 @@ export function ItemsPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-sm font-bold text-slate-900">
                 {editingProduct
-                  ? `Edit Item: ${editingProduct.name}`
-                  : 'Add New Item'}
+                  ? `Ubah Item: ${editingProduct.name}`
+                  : 'Tambah Item Baru'}
               </h2>
               <button
                 type="button"
@@ -1090,14 +1050,14 @@ export function ItemsPage() {
               {/* Item Name */}
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Item Name *
+                  Nama Item *
                 </label>
                 <input
                   type="text"
                   required
                   value={itemName}
                   onChange={(e) => setItemName(e.target.value)}
-                  placeholder="e.g. Iced Latte"
+                  placeholder="mis. Es Kopi Susu"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                 />
               </div>
@@ -1105,7 +1065,7 @@ export function ItemsPage() {
               {/* Category with + New Category at bottom of select */}
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Category
+                  Kategori
                 </label>
                 <select
                   value={effectiveCategoryId}
@@ -1117,14 +1077,14 @@ export function ItemsPage() {
                       {c.name}
                     </option>
                   ))}
-                  <option value="__create_new__">+ New Category</option>
+                  <option value="__create_new__">+ Kategori Baru</option>
                 </select>
               </div>
 
               {/* Sold By: Bullet / Radio Single Choice */}
               <div>
                 <span className="block text-xs font-medium text-slate-700">
-                  Sold By
+                  Dijual Per
                 </span>
                 <div className="mt-2 flex items-center gap-5">
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-800">
@@ -1136,7 +1096,7 @@ export function ItemsPage() {
                       onChange={() => setSoldBy('each')}
                       className="h-4 w-4 border-slate-300 text-emerald-600 focus:ring-emerald-500"
                     />
-                    <span>Each</span>
+                    <span>Satuan</span>
                   </label>
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-800">
                     <input
@@ -1147,7 +1107,7 @@ export function ItemsPage() {
                       onChange={() => setSoldBy('weight')}
                       className="h-4 w-4 border-slate-300 text-emerald-600 focus:ring-emerald-500"
                     />
-                    <span>Weight</span>
+                    <span>Berat</span>
                   </label>
                 </div>
               </div>
@@ -1155,7 +1115,7 @@ export function ItemsPage() {
               {/* Price */}
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Price *
+                  Harga *
                 </label>
                 <input
                   type="number"
@@ -1164,21 +1124,6 @@ export function ItemsPage() {
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   placeholder="18000"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              {/* Cost */}
-              <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  Cost
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={cost}
-                  onChange={(e) => setCost(e.target.value)}
-                  placeholder="7500"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                 />
               </div>
@@ -1212,70 +1157,16 @@ export function ItemsPage() {
               </div>
             </div>
 
-            {/* Inventory */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs font-bold text-slate-800">Inventory</h3>
-                  <p className="text-[11px] text-slate-500">
-                    Track stock to monitor incoming inventory and low-stock
-                    alerts.
-                  </p>
-                </div>
-
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={trackStock}
-                    onChange={(e) => setTrackStock(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-emerald-600"
-                  />
-                  <span>Track Stock ({trackStock ? 'ON' : 'OFF'})</span>
-                </label>
-              </div>
-
-              {trackStock && (
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      In Stock
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={soldBy === 'weight' ? '0.01' : '1'}
-                      value={inStock}
-                      onChange={(e) => setInStock(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Low Stock
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={soldBy === 'weight' ? '0.01' : '1'}
-                      value={lowStock}
-                      onChange={(e) => setLowStock(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Representation on POS */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-bold text-slate-800">
-                    Representation on POS
+                    Tampilan di POS
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Choose color &amp; shape or upload a product photo for the
-                    POS grid.
+                    Pilih warna &amp; bentuk atau unggah foto produk untuk
+                    tampilan di kasir.
                   </p>
                 </div>
 
@@ -1289,7 +1180,7 @@ export function ItemsPage() {
                         : 'text-slate-600'
                     }`}
                   >
-                    Color &amp; Shape
+                    Warna &amp; Bentuk
                   </button>
                   <button
                     type="button"
@@ -1300,7 +1191,7 @@ export function ItemsPage() {
                         : 'text-slate-600'
                     }`}
                   >
-                    Image
+                    Gambar
                   </button>
                 </div>
               </div>
@@ -1309,7 +1200,7 @@ export function ItemsPage() {
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1.5">
                     <span className="block text-[11px] font-medium text-slate-600">
-                      Color
+                      Warna
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
                       {POS_COLORS.map((hex) => (
@@ -1323,7 +1214,7 @@ export function ItemsPage() {
                               : 'border-white'
                           }`}
                           style={{ backgroundColor: hex }}
-                          aria-label={`Select color ${hex}`}
+                          aria-label={`Pilih warna ${hex}`}
                         />
                       ))}
                     </div>
@@ -1331,7 +1222,7 @@ export function ItemsPage() {
 
                   <div className="space-y-1.5">
                     <span className="block text-[11px] font-medium text-slate-600">
-                      Shape
+                      Bentuk
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {POS_SHAPES.map((s) => (
@@ -1377,7 +1268,7 @@ export function ItemsPage() {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <ImageIcon className="h-4 w-4 text-sky-600" />
-                    <span>Choose Photo</span>
+                    <span>Pilih Foto</span>
                   </button>
 
                   <button
@@ -1386,7 +1277,7 @@ export function ItemsPage() {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <Camera className="h-4 w-4 text-emerald-600" />
-                    <span>Take Photo</span>
+                    <span>Ambil Foto</span>
                   </button>
 
                   {imageDataUrl && (
@@ -1401,7 +1292,7 @@ export function ItemsPage() {
                         onClick={() => setImageDataUrl(undefined)}
                         className="text-xs font-medium text-rose-600 hover:underline"
                       >
-                        Remove Photo
+                        Hapus Foto
                       </button>
                     </div>
                   )}
@@ -1415,7 +1306,7 @@ export function ItemsPage() {
                 onClick={closeItemModal}
                 className="flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="submit"
@@ -1423,7 +1314,7 @@ export function ItemsPage() {
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" />
-                <span>Save</span>
+                <span>Simpan</span>
               </button>
             </div>
           </form>
@@ -1434,16 +1325,16 @@ export function ItemsPage() {
       {activeSubTab === 'category' && (
         <div className="space-y-4">
           <p className="text-xs text-slate-500">
-            Click a category card to edit, assign items, create items, or
-            delete.
+            Klik kartu kategori untuk mengubah, mengatur item, membuat item,
+            atau menghapus.
           </p>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
             {filteredCategories.length === 0 ? (
               <div className="col-span-full rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400">
                 {normalizedQuery
-                  ? 'No matching categories found.'
-                  : 'No categories yet. Tap + to create a category.'}
+                  ? 'Kategori tidak ditemukan.'
+                  : 'Belum ada kategori. Tap + untuk membuat kategori.'}
               </div>
             ) : (
               filteredCategories.map((cat) => {
@@ -1485,7 +1376,7 @@ export function ItemsPage() {
                           e.stopPropagation();
                           void handleDeleteCategory(cat);
                         }}
-                        aria-label={`Delete category ${cat.name}`}
+                        aria-label={`Hapus kategori ${cat.name}`}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1509,8 +1400,8 @@ export function ItemsPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-bold text-slate-900">
                 {editingCategory
-                  ? `Category: ${editingCategory.name}`
-                  : 'New Category'}
+                  ? `Kategori: ${editingCategory.name}`
+                  : 'Kategori Baru'}
               </h3>
               <button
                 type="button"
@@ -1524,7 +1415,7 @@ export function ItemsPage() {
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Category Name *
+                  Nama Kategori *
                 </label>
                 <input
                   type="text"
@@ -1532,14 +1423,14 @@ export function ItemsPage() {
                   autoFocus
                   value={catName}
                   onChange={(e) => setCatName(e.target.value)}
-                  placeholder="e.g. Beverages, Snacks, Bundles..."
+                  placeholder="mis. Minuman, Camilan, Paket..."
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                 />
               </div>
 
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-slate-700">
-                  Category Color
+                  Warna Kategori
                 </label>
                 <input
                   type="color"
@@ -1561,14 +1452,14 @@ export function ItemsPage() {
                   }}
                   className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
-                  Assign Items
+                  Atur Item
                 </button>
                 <button
                   type="button"
                   onClick={() => handleCreateItemFromCategory(editingCategory)}
                   className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
                 >
-                  Create Items
+                  Buat Item
                 </button>
               </div>
             )}
@@ -1582,7 +1473,7 @@ export function ItemsPage() {
                   className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete</span>
+                  <span>Hapus</span>
                 </button>
               )}
               <button
@@ -1590,14 +1481,14 @@ export function ItemsPage() {
                 onClick={closeCategoryModal}
                 className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
                 className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                Save
+                Simpan
               </button>
             </div>
           </form>
@@ -1608,15 +1499,15 @@ export function ItemsPage() {
       {activeSubTab === 'modifiers' && (
         <div className="space-y-4">
           <p className="text-xs text-slate-500">
-            Manage modifier groups and add-on option prices.
+            Kelola grup modifier dan harga opsi tambahan.
           </p>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {filteredModifiers.length === 0 ? (
               <div className="col-span-full rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400">
                 {normalizedQuery
-                  ? 'No matching modifiers found.'
-                  : 'No modifiers yet. Tap + to create a modifier group.'}
+                  ? 'Modifier tidak ditemukan.'
+                  : 'Belum ada modifier. Tap + untuk membuat grup modifier.'}
               </div>
             ) : (
               filteredModifiers.map((group) => (
@@ -1634,12 +1525,12 @@ export function ItemsPage() {
                         onClick={() => openEditModifierModal(group)}
                         className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                       >
-                        Edit
+                        Ubah
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteModifierGroup(group)}
-                        aria-label={`Delete modifier ${group.name}`}
+                        aria-label={`Hapus modifier ${group.name}`}
                         className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1674,8 +1565,8 @@ export function ItemsPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-sm font-bold text-slate-900">
                 {editingModGroup
-                  ? `Edit Modifier: ${editingModGroup.name}`
-                  : 'Add Modifier'}
+                  ? `Ubah Modifier: ${editingModGroup.name}`
+                  : 'Tambah Modifier'}
               </h2>
               <button
                 type="button"
@@ -1688,7 +1579,7 @@ export function ItemsPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-700">
-                Modifier Name *
+                Nama Modifier *
               </label>
               <input
                 type="text"
@@ -1696,20 +1587,20 @@ export function ItemsPage() {
                 autoFocus
                 value={modGroupName}
                 onChange={(e) => setModGroupName(e.target.value)}
-                placeholder="e.g. Cup Size"
+                placeholder="mis. Ukuran Gelas"
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
               />
             </div>
 
             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <p className="text-xs font-semibold text-slate-700">Options</p>
+              <p className="text-xs font-semibold text-slate-700">Opsi</p>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                 <input
                   type="text"
                   value={optionNameInput}
                   onChange={(e) => setOptionNameInput(e.target.value)}
-                  placeholder="Option name (e.g. Extra Bag)"
+                  placeholder="Nama opsi (mis. Tas Tambahan)"
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none sm:col-span-6"
                 />
                 <input
@@ -1717,7 +1608,7 @@ export function ItemsPage() {
                   min={0}
                   value={optionPriceInput}
                   onChange={(e) => setOptionPriceInput(e.target.value)}
-                  placeholder="Price"
+                  placeholder="Harga"
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none sm:col-span-3"
                 />
                 <button
@@ -1726,7 +1617,7 @@ export function ItemsPage() {
                   className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-600 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 sm:col-span-3"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Add</span>
+                  <span>Tambah</span>
                 </button>
               </div>
 
@@ -1768,14 +1659,14 @@ export function ItemsPage() {
                 onClick={closeModifierModal}
                 className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
                 className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                Save
+                Simpan
               </button>
             </div>
           </form>
@@ -1786,15 +1677,15 @@ export function ItemsPage() {
       {activeSubTab === 'discounts' && (
         <div className="space-y-4">
           <p className="text-xs text-slate-500">
-            Create preset percentage (%) or fixed amount (Σ) discounts.
+            Buat preset diskon persentase (%) atau nominal tetap (Σ).
           </p>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredDiscounts.length === 0 ? (
               <div className="col-span-full rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400">
                 {normalizedQuery
-                  ? 'No matching discounts found.'
-                  : 'No discounts yet. Tap + to create a discount preset.'}
+                  ? 'Diskon tidak ditemukan.'
+                  : 'Belum ada diskon. Tap + untuk membuat preset diskon.'}
               </div>
             ) : (
               filteredDiscounts.map((disc) => (
@@ -1818,12 +1709,12 @@ export function ItemsPage() {
                       onClick={() => openEditDiscountModal(disc)}
                       className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                     >
-                      Edit
+                      Ubah
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleDeleteDiscount(disc)}
-                      aria-label={`Delete discount ${disc.name}`}
+                      aria-label={`Hapus diskon ${disc.name}`}
                       className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1845,7 +1736,7 @@ export function ItemsPage() {
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-sm font-bold text-slate-900">
-                {editingDiscount ? 'Edit Discount' : 'New Discount'}
+                {editingDiscount ? 'Ubah Diskon' : 'Diskon Baru'}
               </h2>
               <button
                 type="button"
@@ -1859,7 +1750,7 @@ export function ItemsPage() {
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Name *
+                  Nama *
                 </label>
                 <input
                   type="text"
@@ -1867,14 +1758,14 @@ export function ItemsPage() {
                   autoFocus
                   value={discountName}
                   onChange={(e) => setDiscountName(e.target.value)}
-                  placeholder="e.g. Member Promo / Fixed 5k"
+                  placeholder="mis. Promo Member / Potongan 5rb"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Value Type
+                  Jenis Nilai
                 </label>
                 <div className="mt-1 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
                   <button
@@ -1897,7 +1788,7 @@ export function ItemsPage() {
                         : 'text-slate-600'
                     }`}
                   >
-                    Σ (Fixed)
+                    Σ (Nominal)
                   </button>
                 </div>
               </div>
@@ -1925,14 +1816,14 @@ export function ItemsPage() {
                 onClick={closeDiscountModal}
                 className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
                 className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                Save
+                Simpan
               </button>
             </div>
           </form>
@@ -1947,7 +1838,7 @@ export function ItemsPage() {
             className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">New Category</h3>
+              <h3 className="text-sm font-bold text-slate-900">Kategori Baru</h3>
               <button
                 type="button"
                 onClick={() => setIsQuickCatModalOpen(false)}
@@ -1960,7 +1851,7 @@ export function ItemsPage() {
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700">
-                  Category Name *
+                  Nama Kategori *
                 </label>
                 <input
                   type="text"
@@ -1968,14 +1859,14 @@ export function ItemsPage() {
                   autoFocus
                   value={quickCatName}
                   onChange={(e) => setQuickCatName(e.target.value)}
-                  placeholder="e.g. Beverages, Snacks..."
+                  placeholder="mis. Minuman, Camilan..."
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
                 />
               </div>
 
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-slate-700">
-                  Category Color
+                  Warna Kategori
                 </label>
                 <input
                   type="color"
@@ -1992,14 +1883,14 @@ export function ItemsPage() {
                 onClick={() => setIsQuickCatModalOpen(false)}
                 className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
                 className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                Save
+                Simpan
               </button>
             </div>
           </form>
@@ -2013,7 +1904,7 @@ export function ItemsPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Assign Items
+                  Atur Item
                 </h3>
                 <p className="text-xs text-slate-500">
                   Category: {assignModalCategory.name}
@@ -2055,14 +1946,14 @@ export function ItemsPage() {
                 onClick={() => setAssignModalCategory(null)}
                 className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="button"
                 onClick={() => void handleSaveAssignedItems()}
                 className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
               >
-                Save
+                Simpan
               </button>
             </div>
           </div>
@@ -2074,7 +1965,7 @@ export function ItemsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
           <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Take Photo</h3>
+              <h3 className="text-sm font-bold text-slate-900">Ambil Foto</h3>
               <button
                 type="button"
                 onClick={stopCameraStream}
@@ -2097,14 +1988,14 @@ export function ItemsPage() {
                 onClick={stopCameraStream}
                 className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="button"
                 onClick={handleCapturePhotoFrame}
                 className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
               >
-                Capture Photo
+                Ambil Foto
               </button>
             </div>
           </div>

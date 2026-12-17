@@ -18,10 +18,10 @@ describe('application access', () => {
     render(<App />);
 
     expect(
-      screen.getByRole('heading', { name: 'Welcome' })
+      screen.getByRole('heading', { name: 'Selamat Datang' })
     ).toBeInTheDocument();
     expect(screen.queryByText('Sales')).not.toBeInTheDocument();
-    expect(screen.queryByText('Receipts')).not.toBeInTheDocument();
+    expect(screen.queryByText('Struk')).not.toBeInTheDocument();
   });
 
   it('restores a saved session when the app is opened again', () => {
@@ -48,7 +48,7 @@ describe('application access', () => {
 
     render(<App />);
     expect(screen.getAllByText('Dashboard').length).toBeGreaterThan(0);
-    expect(screen.getByText(/Good (morning|afternoon|evening), Admin/)).toBeInTheDocument();
+    expect(screen.getByText(/Selamat (pagi|siang|malam), Admin/)).toBeInTheDocument();
     expect(screen.queryByText('Reports')).not.toBeInTheDocument();
   });
 

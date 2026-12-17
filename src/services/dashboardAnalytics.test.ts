@@ -149,7 +149,6 @@ describe('metrics', () => {
     expect(m.itemsSold).toBe(4);
     expect(m.refundTotal).toBe(30000);
     expect(m.collected).toBe(100000);
-    expect(m.margin).toBeCloseTo(0.6);
   });
 
   it('reports null change when the previous period was empty', () => {
@@ -217,7 +216,6 @@ describe('insights', () => {
       receivable: receivables([], NOW),
       stock: { out: [product({ name: 'Gula', stock: 0 })], low: [] },
       slow: [],
-      unprofitable: [],
       idleSales: [],
       staleTickets: [],
       syncErrors: 0,
@@ -226,7 +224,7 @@ describe('insights', () => {
     });
     expect(insights[0].id).toBe('stock-out');
     const drop = insights.find((i) => i.id === 'sales-trend');
-    expect(drop?.title).toContain('down 75%');
-    expect(drop?.detail).toContain('Fewer transactions');
+    expect(drop?.title).toContain('turun 75%');
+    expect(drop?.detail).toContain('Jumlah transaksi lebih sedikit');
   });
 });

@@ -25,32 +25,29 @@ describe('Items management flows', () => {
     await db.open();
   });
 
-  it('creates a category from the item form and saves an item with inventory', async () => {
+  it('creates a category from the item form and saves an item with unlimited stock', async () => {
     const user = userEvent.setup();
     render(<ItemsPage />);
 
-    await user.click(screen.getByRole('button', { name: 'Add Item' }));
+    await user.click(screen.getByRole('button', { name: 'Tambah Item' }));
     const itemForm = within(
-      screen.getByRole('heading', { name: 'Add New Item' }).closest('form')!
+      screen.getByRole('heading', { name: 'Tambah Item Baru' }).closest('form')!
     );
-    await user.type(itemForm.getByPlaceholderText('e.g. Iced Latte'), 'Iced Coffee');
+    await user.type(itemForm.getByPlaceholderText('mis. Es Kopi Susu'), 'Iced Coffee');
     await user.type(itemForm.getByPlaceholderText('18000'), '18000');
-    await user.type(itemForm.getByPlaceholderText('7500'), '7000');
-    const numberInputs = itemForm.getAllByRole('spinbutton');
-    await user.clear(numberInputs[2]);
-    await user.type(numberInputs[2], '12');
+    expect(itemForm.queryByText(/Track Stock/)).not.toBeInTheDocument();
     await user.selectOptions(itemForm.getByRole('combobox'), '__create_new__');
 
     const categoryForm = within(
-      screen.getByRole('heading', { name: 'New Category' }).closest('form')!
+      screen.getByRole('heading', { name: 'Kategori Baru' }).closest('form')!
     );
     await user.type(
-      categoryForm.getByPlaceholderText('e.g. Beverages, Snacks...'),
+      categoryForm.getByPlaceholderText('mis. Minuman, Camilan...'),
       'Drinks'
     );
-    await user.click(categoryForm.getByRole('button', { name: 'Save' }));
+    await user.click(categoryForm.getByRole('button', { name: 'Simpan' }));
 
-    await user.click(itemForm.getByRole('button', { name: 'Save' }));
+    await user.click(itemForm.getByRole('button', { name: 'Simpan' }));
 
     const savedProduct = await waitFor(async () => {
       const products = await db.products.toArray();
@@ -62,9 +59,9 @@ describe('Items management flows', () => {
     expect(savedProduct).toMatchObject({
       name: 'Iced Coffee',
       price: 18000,
-      cost: 7000,
-      stock: 12,
-      trackStock: true,
+      cost: 0,
+      stock: 0,
+      trackStock: false,
       syncStatus: 'pending',
     });
     expect(savedCategory?.name).toBe('Drinks');
@@ -76,19 +73,19 @@ describe('Items management flows', () => {
     const user = userEvent.setup();
     render(<ItemsPage />);
 
-    await user.click(screen.getByRole('button', { name: 'Modifiers' }));
-    await user.click(screen.getByRole('button', { name: 'Add Modifier' }));
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    await user.click(screen.getByRole('button', { name: 'Tambah Modifier' }));
     const modifierForm = within(
-      screen.getByRole('heading', { name: 'Add Modifier' }).closest('form')!
+      screen.getByRole('heading', { name: 'Tambah Modifier' }).closest('form')!
     );
-    await user.type(modifierForm.getByPlaceholderText('e.g. Cup Size'), 'Milk');
+    await user.type(modifierForm.getByPlaceholderText('mis. Ukuran Gelas'), 'Milk');
     await user.type(
-      modifierForm.getByPlaceholderText('Option name (e.g. Extra Bag)'),
+      modifierForm.getByPlaceholderText('Nama opsi (mis. Tas Tambahan)'),
       'Oat'
     );
-    await user.type(modifierForm.getByPlaceholderText('Price'), '5000');
-    await user.click(modifierForm.getByRole('button', { name: 'Add' }));
-    await user.click(modifierForm.getByRole('button', { name: 'Save' }));
+    await user.type(modifierForm.getByPlaceholderText('Harga'), '5000');
+    await user.click(modifierForm.getByRole('button', { name: 'Tambah' }));
+    await user.click(modifierForm.getByRole('button', { name: 'Simpan' }));
 
     await waitFor(async () => {
       expect(await db.modifiers.toArray()).toMatchObject([
@@ -96,18 +93,18 @@ describe('Items management flows', () => {
       ]);
     });
 
-    await user.click(screen.getByRole('button', { name: 'Discounts' }));
-    await user.click(screen.getByRole('button', { name: 'Add Discount' }));
+    await user.click(screen.getByRole('button', { name: 'Diskon' }));
+    await user.click(screen.getByRole('button', { name: 'Tambah Diskon' }));
     const discountForm = within(
-      screen.getByRole('heading', { name: 'New Discount' }).closest('form')!
+      screen.getByRole('heading', { name: 'Diskon Baru' }).closest('form')!
     );
     await user.type(
-      discountForm.getByPlaceholderText('e.g. Member Promo / Fixed 5k'),
+      discountForm.getByPlaceholderText('mis. Promo Member / Potongan 5rb'),
       'Member deal'
     );
-    await user.click(discountForm.getByRole('button', { name: 'Σ (Fixed)' }));
+    await user.click(discountForm.getByRole('button', { name: 'Σ (Nominal)' }));
     await user.type(discountForm.getByPlaceholderText('5000'), '5000');
-    await user.click(discountForm.getByRole('button', { name: 'Save' }));
+    await user.click(discountForm.getByRole('button', { name: 'Simpan' }));
 
     await waitFor(async () => {
       expect(await db.discounts.toArray()).toMatchObject([
@@ -124,11 +121,11 @@ describe('Items management flows', () => {
 
     await user.click(await screen.findByText('Coffee'));
     const editForm = within(
-      screen.getByRole('heading', { name: 'Edit Item: Coffee' }).closest('form')!
+      screen.getByRole('heading', { name: 'Ubah Item: Coffee' }).closest('form')!
     );
     await user.clear(editForm.getByPlaceholderText('18000'));
     await user.type(editForm.getByPlaceholderText('18000'), '12000');
-    await user.click(editForm.getByRole('button', { name: 'Save' }));
+    await user.click(editForm.getByRole('button', { name: 'Simpan' }));
 
     await waitFor(async () => {
       expect(await db.products.get('coffee')).toMatchObject({
@@ -138,7 +135,7 @@ describe('Items management flows', () => {
     });
 
     const productRow = (await screen.findByText('Coffee')).closest('tr')!;
-    await user.click(within(productRow).getByRole('button', { name: 'Delete' }));
+    await user.click(within(productRow).getByRole('button', { name: 'Hapus' }));
 
     await waitFor(async () => {
       expect(await db.products.get('coffee')).toMatchObject({

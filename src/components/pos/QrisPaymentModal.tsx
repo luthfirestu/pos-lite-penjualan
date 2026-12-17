@@ -44,7 +44,7 @@ export function QrisPaymentModal({
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <QrCode className="h-5 w-5 text-emerald-600" />
-            <h3 className="text-sm font-bold text-slate-900">QRIS Payment</h3>
+            <h3 className="text-sm font-bold text-slate-900">Pembayaran QRIS</h3>
           </div>
           <button
             type="button"
@@ -57,7 +57,7 @@ export function QrisPaymentModal({
         </div>
 
         <div className="rounded-xl bg-slate-50 p-3 text-center">
-          <p className="text-[11px] font-medium text-slate-500">Total Amount</p>
+          <p className="text-[11px] font-medium text-slate-500">Total Tagihan</p>
           <p className="mt-0.5 text-lg font-extrabold text-emerald-700">
             {formatCurrency(totalAmount)}
           </p>
@@ -68,7 +68,7 @@ export function QrisPaymentModal({
           {qrisImageUrl ? (
             <img
               src={qrisImageUrl}
-              alt="Merchant QRIS Code"
+              alt="Kode QRIS Merchant"
               className="h-48 w-48 rounded-xl object-contain"
             />
           ) : (
@@ -77,15 +77,15 @@ export function QrisPaymentModal({
                 <ImageIcon className="h-7 w-7" />
               </div>
               <p className="text-xs font-bold text-slate-800">
-                QRIS Template Placeholder
+                Placeholder QRIS
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                Insert your merchant QRIS image here later
+                Gambar QRIS merchant akan tampil di sini
               </p>
             </div>
           )}
           <span className="mt-2.5 rounded-full bg-emerald-50 px-3 py-0.5 text-[11px] font-semibold text-emerald-700">
-            Scan QRIS with E-Wallet / Mobile Banking
+            Scan QRIS dengan e-wallet / mobile banking
           </span>
         </div>
 
@@ -95,7 +95,7 @@ export function QrisPaymentModal({
             onClick={onClose}
             className="flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Cancel
+            Batal
           </button>
           <button
             type="button"
@@ -104,7 +104,7 @@ export function QrisPaymentModal({
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4" />
-            <span>Confirm Paid</span>
+            <span>Konfirmasi Lunas</span>
           </button>
         </div>
       </div>

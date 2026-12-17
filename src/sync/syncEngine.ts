@@ -269,7 +269,7 @@ export async function runSync(
       pulled: 0,
       failed: 0,
       skipped: true,
-      message: 'Sync is already running.',
+      message: 'Sinkronisasi sedang berjalan.',
     };
   }
 
@@ -282,7 +282,7 @@ export async function runSync(
         pulled: 0,
         failed: 0,
         skipped: true,
-        message: 'The device is offline.',
+        message: 'Perangkat sedang offline.',
       };
     }
 
@@ -294,7 +294,7 @@ export async function runSync(
         failed: 0,
         skipped: true,
         message:
-          'Supabase credentials (VITE_SUPABASE_URL / ANON_KEY) are not configured.',
+          'Kredensial Supabase (VITE_SUPABASE_URL / ANON_KEY) belum diatur.',
       };
     }
 
@@ -368,7 +368,7 @@ export async function runSync(
           failed += 1;
           lastErrorMessage = getErrorMessage(
             err,
-            'Supabase table not found.'
+            'Tabel Supabase tidak ditemukan.'
           );
           if (item.id !== undefined) {
             await db.syncQueue.update(item.id, {
@@ -381,7 +381,7 @@ export async function runSync(
         failed += 1;
         lastErrorMessage = getErrorMessage(
           err,
-          'A sync error occurred.'
+          'Terjadi kesalahan sinkronisasi.'
         );
         if (item.id !== undefined) {
           await db.syncQueue.update(item.id, {
@@ -416,7 +416,7 @@ export async function runSync(
           failed += 1;
           lastErrorMessage = getErrorMessage(
             error,
-            `Failed to fetch ${tableName} data from the server.`
+            `Gagal mengambil data ${tableName} dari server.`
           );
           pullFailed = true;
           break;
@@ -424,7 +424,7 @@ export async function runSync(
 
         if (!Array.isArray(page)) {
           failed += 1;
-          lastErrorMessage = `Invalid ${tableName} data from the server.`;
+          lastErrorMessage = `Data ${tableName} dari server tidak valid.`;
           pullFailed = true;
           break;
         }
@@ -499,7 +499,7 @@ export async function runSync(
       failed,
       message:
         failed > 0
-          ? `Sync failed for ${failed} records. ${lastErrorMessage}`
+          ? `Sinkronisasi gagal untuk ${failed} data. ${lastErrorMessage}`
           : undefined,
     };
   } finally {

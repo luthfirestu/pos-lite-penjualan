@@ -40,6 +40,27 @@ describe('POS cart and checkout logic', () => {
     useAuthStore.setState({ session: null });
   });
 
+  it('adds free items at Rp 0 per type and merges repeated taps', () => {
+    const { addFreeItem } = usePosStore.getState();
+    addFreeItem(product, 'bonus', 2);
+    addFreeItem(product, 'bonus');
+    addFreeItem(product, 'tester', 1);
+
+    const items = usePosStore.getState().items;
+    expect(items).toHaveLength(2);
+    const bonus = items.find((i) => i.freeType === 'bonus')!;
+    expect(bonus).toMatchObject({
+      lineId: 'coffee__bonus',
+      productName: 'Coffee (Bonus)',
+      unitPrice: 0,
+      unitCost: 40,
+      qty: 3,
+      isBonus: true,
+    });
+    expect(items.find((i) => i.freeType === 'tester')?.lineId).toBe('coffee__tester__bonus');
+    expect(calculateCartTotals(items, 0).total).toBe(0);
+  });
+
   it('uses the price entered at sale time and splits lines by price', () => {
     const add = usePosStore.getState().addToCart;
     add(product, undefined, undefined, undefined, 15000);
@@ -219,7 +240,7 @@ describe('POS cart and checkout logic', () => {
   it('rejects empty checkout without writing a transaction', async () => {
     await expect(
       usePosStore.getState().checkout({ payments: [] })
-    ).rejects.toThrow('The cart is empty.');
+    ).rejects.toThrow('Keranjang kosong.');
     expect(await db.transactions.count()).toBe(0);
   });
 
@@ -273,7 +294,7 @@ describe('Bazaar mode', () => {
       session: {
         userId: 'usr-general',
         username: 'general',
-        displayName: 'General',
+        displayName: 'Umum',
         role: 'bazaar',
       },
     });
@@ -293,7 +314,7 @@ describe('Bazaar mode', () => {
       session: {
         userId: 'usr-general',
         username: 'general',
-        displayName: 'General',
+        displayName: 'Umum',
         role: 'bazaar',
       },
     });

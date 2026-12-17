@@ -6,12 +6,12 @@ describe('Excel workbook exports', () => {
   it('creates named worksheets with headers, widths, and numeric cell values', async () => {
     const workbook = buildExcelWorkbook([
       {
-        name: 'Summary',
+        name: 'Ringkasan',
         columns: [
-          { header: 'Metric', width: 24 },
-          { header: 'Amount', width: 18 },
+          { header: 'Metrik', width: 24 },
+          { header: 'Jumlah', width: 18 },
         ],
-        rows: [{ Metric: 'Net Sales', Amount: 180000 }],
+        rows: [{ Metrik: 'Penjualan Bersih', Jumlah: 180000 }],
       },
     ]);
 
@@ -19,9 +19,9 @@ describe('Excel workbook exports', () => {
     const reopenedWorkbook = new ExcelJS.Workbook();
     await reopenedWorkbook.xlsx.load(fileBuffer);
 
-    const worksheet = reopenedWorkbook.getWorksheet('Summary');
-    expect(worksheet?.getCell('A1').value).toBe('Metric');
-    expect(worksheet?.getCell('B1').value).toBe('Amount');
+    const worksheet = reopenedWorkbook.getWorksheet('Ringkasan');
+    expect(worksheet?.getCell('A1').value).toBe('Metrik');
+    expect(worksheet?.getCell('B1').value).toBe('Jumlah');
     expect(worksheet?.getRow(2).getCell(2).value).toBe(180000);
     expect(worksheet?.getColumn(1).width).toBe(24);
   });

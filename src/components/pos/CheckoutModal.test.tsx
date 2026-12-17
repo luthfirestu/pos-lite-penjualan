@@ -48,18 +48,18 @@ describe('checkout payment flows', () => {
     const cashInput = screen.getByRole('spinbutton');
     await user.clear(cashInput);
     await user.type(cashInput, '9999');
-    await user.click(screen.getByRole('button', { name: 'Confirm Payment' }));
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
 
     expect(
-      await screen.findByText('Cash tendered is less than total amount.')
+      await screen.findByText('Uang diterima kurang dari total.')
     ).toBeInTheDocument();
     expect(await db.transactions.count()).toBe(0);
 
     await user.clear(cashInput);
     await user.type(cashInput, '12000');
-    await user.click(screen.getByRole('button', { name: 'Confirm Payment' }));
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
 
-    await screen.findByText('Payment Completed');
+    await screen.findByText('Pembayaran Selesai');
     const transaction = await db.transactions.toCollection().first();
     expect(transaction?.payments).toEqual([
       {
@@ -76,23 +76,23 @@ describe('checkout payment flows', () => {
   it('validates split payments and checks out with cash and QRIS portions', async () => {
     const user = userEvent.setup();
     render(<CheckoutModal isOpen onClose={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Split Payment' }));
+    await user.click(screen.getByRole('button', { name: 'Bayar Split' }));
 
     const amounts = screen.getAllByRole('spinbutton');
     await user.clear(amounts[0]);
     await user.type(amounts[0], '4000');
     await user.clear(amounts[1]);
     await user.type(amounts[1], '5000');
-    await user.click(screen.getByRole('button', { name: 'Confirm Payment' }));
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
     expect(
-      await screen.findByText('Split payment total is less than total amount.')
+      await screen.findByText('Total pembayaran split kurang dari total.')
     ).toBeInTheDocument();
     expect(await db.transactions.count()).toBe(0);
 
     await user.clear(amounts[1]);
     await user.type(amounts[1], '6000');
-    await user.click(screen.getByRole('button', { name: 'Confirm Payment' }));
-    await screen.findByText('Payment Completed');
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
+    await screen.findByText('Pembayaran Selesai');
 
     const transaction = await waitFor(() => db.transactions.toCollection().first());
     expect(transaction?.payments).toMatchObject([
@@ -104,13 +104,13 @@ describe('checkout payment flows', () => {
   it('creates an unpaid quotation', async () => {
     const user = userEvent.setup();
     render(<CheckoutModal isOpen onClose={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Quotation' }));
-    await user.click(screen.getByRole('button', { name: 'Create Quotation' }));
+    await user.click(screen.getByRole('button', { name: 'Penawaran' }));
+    await user.click(screen.getByRole('button', { name: 'Buat Penawaran' }));
 
-    await screen.findByText('Quotation Created');
+    await screen.findByText('Penawaran Dibuat');
     const transaction = await waitFor(() => db.transactions.toCollection().first());
     expect(transaction?.payments).toEqual([]);
-    expect(screen.getByText('QRIS Payment')).toBeInTheDocument();
-    expect(screen.getAllByText('Not Paid').length).toBeGreaterThan(0);
+    expect(screen.getByText('Pembayaran QRIS')).toBeInTheDocument();
+    expect(screen.getAllByText('Belum Dibayar').length).toBeGreaterThan(0);
   });
 });

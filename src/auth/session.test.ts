@@ -87,7 +87,7 @@ describe('authentication session', () => {
     await makeUser({
       id: BUILTIN_ADMIN_SESSION.userId,
       username: 'general',
-      displayName: 'General',
+      displayName: 'Umum',
       role: 'sales',
       password: 'event123',
     });
@@ -103,7 +103,7 @@ describe('authentication session', () => {
     expect(general).toEqual({
       userId: 'admin',
       username: 'general',
-      displayName: 'General',
+      displayName: 'Umum',
       role: 'sales',
     });
 

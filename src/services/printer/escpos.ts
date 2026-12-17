@@ -38,9 +38,9 @@ export function buildReceiptText(
     lines.push(centerText(info.address, width));
   }
   lines.push(divider);
-  lines.push(`Receipt: ${trx.receiptNo}`);
-  lines.push(`Time   : ${new Date(trx.createdAt).toLocaleString('en-GB')}`);
-  lines.push(`Status : ${trx.status.toUpperCase()}`);
+  lines.push(`Struk : ${trx.receiptNo}`);
+  lines.push(`Time   : ${new Date(trx.createdAt).toLocaleString('id-ID')}`);
+  lines.push(`Status: ${trx.status.toUpperCase()}`);
   lines.push(divider);
 
   for (const item of trx.items) {
@@ -61,7 +61,7 @@ export function buildReceiptText(
     if (item.discountAmount > 0) {
       lines.push(
         padLine(
-          '  Item discount',
+          '  Diskon item',
           `-${formatRupiahPlain(item.discountAmount)}`,
           width
         )
@@ -86,7 +86,7 @@ export function buildReceiptText(
   if (itemDiscountTotal > 0) {
     lines.push(
       padLine(
-        'Product discount',
+        'Diskon produk',
         `-${formatRupiahPlain(itemDiscountTotal)}`,
         width
       )
@@ -95,12 +95,12 @@ export function buildReceiptText(
 
   if (orderDiscountTotal > 0) {
     lines.push(
-      padLine('Discount', `-${formatRupiahPlain(orderDiscountTotal)}`, width)
+      padLine('Diskon', `-${formatRupiahPlain(orderDiscountTotal)}`, width)
     );
   }
 
   if (trx.taxAmount > 0) {
-    lines.push(padLine('Tax', formatRupiahPlain(trx.taxAmount), width));
+    lines.push(padLine('Pajak', formatRupiahPlain(trx.taxAmount), width));
   }
 
   lines.push(padLine('TOTAL', formatRupiahPlain(trx.total), width));
@@ -108,18 +108,18 @@ export function buildReceiptText(
 
   for (const p of trx.payments) {
     lines.push(
-      padLine(`Paid (${p.method.toUpperCase()})`, formatRupiahPlain(p.amount), width)
+      padLine(`Bayar (${p.method.toUpperCase()})`, formatRupiahPlain(p.amount), width)
     );
     if (p.changeAmount && p.changeAmount > 0) {
       lines.push(
-        padLine('Change', formatRupiahPlain(p.changeAmount), width)
+        padLine('Kembalian', formatRupiahPlain(p.changeAmount), width)
       );
     }
   }
 
   lines.push(divider);
   lines.push(
-    centerText(info.footerNote ?? 'Thank you for your visit!', width)
+    centerText(info.footerNote ?? 'Terima kasih atas kunjungan Anda!', width)
   );
   lines.push('\n\n');
 

@@ -34,15 +34,15 @@ export function getPaymentState(trx: TransactionRecord): PaymentState {
 export function paymentStateLabel(state: PaymentState): string {
   switch (state) {
     case 'paid':
-      return 'Paid';
+      return 'Lunas';
     case 'partial':
-      return 'Partially Paid';
+      return 'Dibayar Sebagian';
     case 'unpaid':
-      return 'Not Paid';
+      return 'Belum Dibayar';
     case 'refunded':
-      return 'Refunded';
+      return 'Refund';
     case 'cancelled':
-      return 'Cancelled';
+      return 'Dibatalkan';
   }
 }
 
@@ -81,20 +81,20 @@ export async function registerPayment(
 ): Promise<TransactionRecord> {
   const amount = Math.round(Number(input.amount) || 0);
   if (amount <= 0) {
-    throw new Error('Payment amount must be greater than zero.');
+    throw new Error('Jumlah pembayaran harus lebih dari nol.');
   }
 
   let updated!: TransactionRecord;
   await db.transaction('rw', db.transactions, db.syncQueue, async () => {
     const trx = await db.transactions.get(trxId);
-    if (!trx || trx.isDeleted) throw new Error('Invoice not found.');
+    if (!trx || trx.isDeleted) throw new Error('Invoice tidak ditemukan.');
     if (trx.status === 'refunded') {
-      throw new Error('Invoice has been refunded or cancelled.');
+      throw new Error('Invoice sudah di-refund atau dibatalkan.');
     }
     const due = getAmountDue(trx);
-    if (due <= 0) throw new Error('Invoice is already fully paid.');
+    if (due <= 0) throw new Error('Invoice sudah lunas.');
     if (amount > due) {
-      throw new Error('Payment amount exceeds the amount due.');
+      throw new Error('Jumlah pembayaran melebihi sisa tagihan.');
     }
 
     const now = new Date().toISOString();

@@ -146,7 +146,7 @@ export function UsersPage() {
     if (usernameChanged) {
       if (!USERNAME_PATTERN.test(username)) {
         setError(
-          'Username must be 3–20 characters: lowercase letters, numbers, dots, hyphens, or underscores.'
+          'Username harus 3–20 karakter: huruf kecil, angka, titik, tanda hubung, atau garis bawah.'
         );
         return;
       }
@@ -154,20 +154,20 @@ export function UsersPage() {
         (u) => u.username === username && u.id !== form.user?.id
       );
       if (taken) {
-        setError('Username is already taken.');
+        setError('Username sudah dipakai.');
         return;
       }
     }
 
     const needsPassword = form.mode !== 'edit' || Boolean(form.isBuiltin);
     if (needsPassword && form.password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      setError(`Password minimal ${MIN_PASSWORD_LENGTH} karakter.`);
       return;
     }
 
     if (form.user && form.user.id === currentUserId) {
       if (form.mode === 'edit' && (!form.isActive || form.role !== 'superuser')) {
-        setError('You cannot deactivate or downgrade the role of your own account.');
+        setError('Anda tidak bisa menonaktifkan atau menurunkan role akun sendiri.');
         return;
       }
     }
@@ -232,12 +232,12 @@ export function UsersPage() {
 
   const handleDelete = async (user: UserAccount) => {
     if (user.id === currentUserId) {
-      window.alert('You cannot delete the account currently in use.');
+      window.alert('Anda tidak bisa menghapus akun yang sedang dipakai.');
       return;
     }
     if (
       !window.confirm(
-        `Delete account "${user.displayName}"? Its sales history will be kept.`
+        `Hapus akun "${user.displayName}"? Riwayat penjualannya tetap disimpan.`
       )
     ) {
       return;
@@ -254,7 +254,7 @@ export function UsersPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex items-center gap-2">
           <Users className="h-5 w-5 text-emerald-600" />
-          <h1 className="text-lg font-bold text-slate-900">User Accounts</h1>
+          <h1 className="text-lg font-bold text-slate-900">Akun Pengguna</h1>
         </div>
         <button
           type="button"
@@ -262,23 +262,22 @@ export function UsersPage() {
           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
         >
           <Plus className="h-4 w-4" />
-          Add Account
+          Tambah Akun
         </button>
       </div>
 
       {!hasAdminAccount && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          The built-in account <b>admin / 123</b> is still active. Edit this account (e.g. turn it
-          into the sales account <b>general</b>; its past sales move with it) or create a
-          superuser account with the username <b>admin</b> — the built-in account will then
-          stop working automatically.
+          Akun bawaan <b>admin / 123</b> masih aktif. Ubah akun ini (mis. jadikan akun sales{' '}
+          <b>general</b>; riwayat penjualannya ikut pindah) atau buat akun superuser dengan
+          username <b>admin</b> — akun bawaan akan otomatis berhenti berfungsi.
         </div>
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
         {listedUsers.length === 0 ? (
           <p className="px-4 py-10 text-center text-xs text-slate-400">
-            No accounts yet. Add an account for each salesperson.
+            Belum ada akun. Tambahkan akun untuk tiap sales.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -313,12 +312,12 @@ export function UsersPage() {
                       {user.displayName}
                       {isBuiltin && (
                         <span className="ml-1.5 text-[11px] font-normal text-slate-400">
-                          (built-in)
+                          (bawaan)
                         </span>
                       )}
                       {user.id === currentUserId && (
                         <span className="ml-1.5 text-[11px] font-normal text-slate-400">
-                          (you)
+                          (Anda)
                         </span>
                       )}
                     </p>
@@ -327,7 +326,7 @@ export function UsersPage() {
                       {roleLabel(user.role)}
                       {!user.isActive && (
                         <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                          Inactive
+                          Nonaktif
                         </span>
                       )}
                     </p>
@@ -349,8 +348,8 @@ export function UsersPage() {
                         password: '',
                       })
                     }
-                    title="Edit"
-                    aria-label={`Edit ${user.username}`}
+                    title="Ubah"
+                    aria-label={`Ubah ${user.username}`}
                     className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                   >
                     <Pencil className="h-4 w-4" />
@@ -379,8 +378,8 @@ export function UsersPage() {
                   <button
                     type="button"
                     onClick={() => void handleDelete(user)}
-                    title="Delete"
-                    aria-label={`Delete ${user.username}`}
+                    title="Hapus"
+                    aria-label={`Hapus ${user.username}`}
                     className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -404,15 +403,15 @@ export function UsersPage() {
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">
                 {form.mode === 'create'
-                  ? 'Add Account'
+                  ? 'Tambah Akun'
                   : form.mode === 'edit'
-                    ? `Edit @${form.username}`
+                    ? `Ubah @${form.username}`
                     : `Reset Password @${form.username}`}
               </h3>
               <button
                 type="button"
                 onClick={() => setForm(null)}
-                aria-label="Close"
+                aria-label="Tutup"
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
@@ -428,7 +427,7 @@ export function UsersPage() {
                   autoCapitalize="none"
                   value={form.username}
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
-                  placeholder="e.g. budi"
+                  placeholder="mis. budi"
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                 />
               </label>
@@ -437,14 +436,14 @@ export function UsersPage() {
             {form.mode !== 'password' && (
               <>
                 <label className="block text-xs font-medium text-slate-700">
-                  Display name
+                  Nama tampilan
                   <input
                     type="text"
                     value={form.displayName}
                     onChange={(e) =>
                       setForm({ ...form, displayName: e.target.value })
                     }
-                    placeholder="e.g. Budi Santoso"
+                    placeholder="mis. Budi Santoso"
                     className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </label>
@@ -458,11 +457,11 @@ export function UsersPage() {
                     }
                     className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   >
-                    <option value="sales">Sales — sees only their own sales</option>
+                    <option value="sales">Sales — hanya melihat penjualannya sendiri</option>
                     <option value="bazaar">
-                      Bazaar — bazaar cashier, fixed prices from Items (can manage Items)
+                      Bazar — kasir bazar, harga tetap dari Items (bisa kelola Items)
                     </option>
-                    <option value="superuser">Superuser — sees all sales</option>
+                    <option value="superuser">Superuser — melihat semua penjualan</option>
                   </select>
                 </label>
 
@@ -475,21 +474,21 @@ export function UsersPage() {
                     }
                     className="h-4 w-4 accent-emerald-600"
                   />
-                  Active account (can log in)
+                  Akun aktif (bisa masuk)
                 </label>
               </>
             )}
 
             {form.isBuiltin && (
               <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-                The built-in account will be saved as a regular account. All of admin's past
-                sales stay with this account. The password <b>123</b> will no longer work.
+                Akun bawaan akan disimpan sebagai akun biasa. Semua riwayat penjualan admin
+                tetap di akun ini. Password <b>123</b> tidak berlaku lagi.
               </p>
             )}
 
             {(form.mode !== 'edit' || form.isBuiltin) && (
               <label className="block text-xs font-medium text-slate-700">
-                {form.mode === 'password' ? 'New password' : 'Password'}
+                {form.mode === 'password' ? 'Password baru' : 'Password'}
                 <input
                   type="password"
                   autoComplete="new-password"
@@ -511,7 +510,7 @@ export function UsersPage() {
               disabled={saving}
               className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              {saving ? 'Saving...' : 'Save'}
+              {saving ? 'Menyimpan...' : 'Simpan'}
             </button>
           </form>
         </div>

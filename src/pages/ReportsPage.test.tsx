@@ -60,10 +60,10 @@ describe('sales report aggregation', () => {
     });
     const { unmount } = render(<ReportsPage />);
     await waitFor(() =>
-      expect(screen.getByText('Net Sales').parentElement).toHaveTextContent('180.000')
+      expect(screen.getByText('Penjualan Bersih').parentElement).toHaveTextContent('180.000')
     );
-    expect(screen.queryByText('Sales by Salesperson')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Filter by sales')).not.toBeInTheDocument();
+    expect(screen.queryByText('Penjualan per Sales')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filter sales')).not.toBeInTheDocument();
     unmount();
 
     useAuthStore.setState({
@@ -71,9 +71,9 @@ describe('sales report aggregation', () => {
     });
     render(<ReportsPage />);
     await waitFor(() =>
-      expect(screen.getAllByText('Net Sales')[0].parentElement).toHaveTextContent('230.000')
+      expect(screen.getAllByText('Penjualan Bersih')[0].parentElement).toHaveTextContent('230.000')
     );
-    const breakdown = screen.getByText('Sales by Salesperson').closest('div')!.parentElement!;
+    const breakdown = screen.getByText('Penjualan per Sales').closest('div')!.parentElement!;
     expect(breakdown).toHaveTextContent('Budi');
     expect(breakdown).toHaveTextContent('Ani');
   });
@@ -107,24 +107,22 @@ describe('sales report aggregation', () => {
     render(<ReportsPage />);
 
     await waitFor(() =>
-      expect(screen.getByText('Gross Sales').parentElement).toHaveTextContent(
+      expect(screen.getByText('Penjualan Kotor').parentElement).toHaveTextContent(
         '180.000'
       )
     );
-    expect(screen.getByText('Discounts').parentElement).toHaveTextContent(
+    expect(screen.getByText('Diskon').parentElement).toHaveTextContent(
       '20.000'
     );
     expect(screen.getByText('Refunds').parentElement).toHaveTextContent(
       '100.000'
     );
-    expect(screen.getByText('Net Sales').parentElement).toHaveTextContent(
+    expect(screen.getByText('Penjualan Bersih').parentElement).toHaveTextContent(
       '180.000'
     );
-    expect(
-      screen.getByText('Gross Profit (Est.)').parentElement
-    ).toHaveTextContent('100.000');
+    expect(screen.queryByText(/Laba Kotor/)).not.toBeInTheDocument();
 
-    expect(screen.getByText('By Payment Method').parentElement).toHaveTextContent(
+    expect(screen.getByText('Per Metode Pembayaran').parentElement).toHaveTextContent(
       /cash/i
     );
     expect(screen.queryByText(/qris/i)).not.toBeInTheDocument();
@@ -193,13 +191,13 @@ describe('sales report aggregation', () => {
       expect(screen.getAllByText('Renamed Coffee').length).toBeGreaterThan(0)
     );
     expect(screen.queryByText('Coffee', { exact: true })).not.toBeInTheDocument();
-    expect(screen.getByText('Bonus Items').parentElement).toHaveTextContent('3');
-    expect(screen.getByText('Products Given as Bonus').parentElement).toHaveTextContent(
+    expect(screen.getByText('Barang Gratis').parentElement).toHaveTextContent('3');
+    expect(screen.getByText('Barang Gratis (Tester / Gift / Bonus)').parentElement).toHaveTextContent(
       'Renamed Coffee'
     );
-    expect(screen.getByText('Products Given as Bonus').parentElement).toHaveTextContent(
-      '3 items'
+    expect(screen.getByText('Barang Gratis (Tester / Gift / Bonus)').parentElement).toHaveTextContent(
+      '3 item'
     );
-    expect(screen.getByText('Sold: 2 items')).toBeInTheDocument();
+    expect(screen.getByText('Terjual: 2 item')).toBeInTheDocument();
   });
 });

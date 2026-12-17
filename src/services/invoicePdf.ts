@@ -75,7 +75,7 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`Sales ${invoice.kindLabel}`, companyX, y + 7);
+  doc.text(`${invoice.kindLabel} Penjualan`, companyX, y + 7);
 
   // Status pembayaran di kanan atas (PAID / NOT PAID / ...)
   const statusLabel = invoice.statusLabel.toUpperCase();
@@ -101,7 +101,7 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(...COLOR_MUTED);
-    doc.text('Customer', customerX, y);
+    doc.text('Pelanggan', customerX, y);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(...COLOR_TEXT);
@@ -120,10 +120,10 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
   // ===== Info ringkas =====
   y += 9;
   const infoColumns: { label: string; value: string }[] = [
-    { label: `${invoice.kindLabel} Date`, value: formatInvoiceDate(invoice.date) },
-    { label: 'Salesperson', value: invoice.salesName },
+    { label: `Tanggal ${invoice.kindLabel}`, value: formatInvoiceDate(invoice.date) },
+    { label: 'Sales', value: invoice.salesName },
     {
-      label: 'Payment Method',
+      label: 'Metode Pembayaran',
       value:
         invoice.payments.map((p) => paymentMethodLabel(p.method)).join(', ') ||
         '-',
@@ -148,12 +148,12 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
   autoTable(doc, {
     startY: y,
     margin: { left: marginX, right: marginX },
-    head: [['Description', 'Quantity', 'Unit Price', 'Amount']],
+    head: [['Deskripsi', 'Jumlah', 'Harga Satuan', 'Jumlah']],
     body: invoice.lines.map((line) => {
       const extra: string[] = [...line.details];
-      if (line.isBonus) extra.push('Bonus item');
+      if (line.isBonus) extra.push(line.freeLabel ?? 'Item bonus');
       if (line.discountAmount > 0) {
-        extra.push(`Item discount: -${money(line.discountAmount)}`);
+        extra.push(`Diskon item: -${money(line.discountAmount)}`);
       }
       const description = [line.description, ...extra].join('\n');
       return [
@@ -240,17 +240,17 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
 
   summaryRow('Subtotal', money(invoice.subtotal));
   if (invoice.productDiscount > 0) {
-    summaryRow('Product discount', `-${money(invoice.productDiscount)}`, {
+    summaryRow('Diskon produk', `-${money(invoice.productDiscount)}`, {
       color: COLOR_DISCOUNT,
     });
   }
   if (invoice.orderDiscount > 0) {
-    summaryRow('Discount', `-${money(invoice.orderDiscount)}`, {
+    summaryRow('Diskon', `-${money(invoice.orderDiscount)}`, {
       color: COLOR_DISCOUNT,
     });
   }
   if (invoice.taxAmount > 0) {
-    summaryRow('Tax', money(invoice.taxAmount));
+    summaryRow('Pajak', money(invoice.taxAmount));
   }
   y += 1.5;
   summaryRow('Total', money(invoice.total), {
@@ -262,7 +262,7 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
   y += 1;
   for (const payment of invoice.payments) {
     summaryRow(
-      `Paid on ${formatPaidDate(payment.paidAt, invoice.date)} via ${paymentMethodLabel(payment.method)}`,
+      `Dibayar ${formatPaidDate(payment.paidAt, invoice.date)} via ${paymentMethodLabel(payment.method)}`,
       money(payment.amount),
       { color: COLOR_MUTED, size: 9 }
     );
@@ -270,26 +270,26 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
       summaryRow(`Ref: ${payment.referenceNo}`, '', { color: COLOR_MUTED, size: 8.5 });
     }
     if (payment.tenderedAmount !== undefined && payment.tenderedAmount > 0) {
-      summaryRow('Cash tendered', money(payment.tenderedAmount), {
+      summaryRow('Uang diterima', money(payment.tenderedAmount), {
         color: COLOR_MUTED,
         size: 9,
       });
     }
   }
   if (invoice.totalChange > 0) {
-    summaryRow('Change', money(invoice.totalChange), {
+    summaryRow('Kembalian', money(invoice.totalChange), {
       color: COLOR_ACCENT,
       size: 9,
     });
   }
   if (invoice.status === 'refunded') {
-    summaryRow('Refunded', `-${money(invoice.refundedAmount)}`, {
+    summaryRow('Refund', `-${money(invoice.refundedAmount)}`, {
       color: COLOR_DISCOUNT,
       size: 9,
     });
   }
   y += 1.5;
-  summaryRow('Amount Due', money(invoice.amountDue), {
+  summaryRow('Sisa Tagihan', money(invoice.amountDue), {
     bold: true,
     lineAbove: true,
     color: invoice.amountDue > 0 ? COLOR_WARNING : COLOR_TEXT,
@@ -305,7 +305,7 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(...COLOR_MUTED);
-    doc.text('Note', marginX, y);
+    doc.text('Catatan', marginX, y);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...COLOR_TEXT);
     const noteLines = doc.splitTextToSize(invoice.note, rightX - marginX);
@@ -323,7 +323,7 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
     doc.setFontSize(8.5);
     doc.setTextColor(...COLOR_MUTED);
     doc.text(INVOICE_COMPANY.footerNote, marginX, pageHeight - 10);
-    doc.text(`Page ${page} / ${pageCount}`, rightX, pageHeight - 10, {
+    doc.text(`Halaman ${page} / ${pageCount}`, rightX, pageHeight - 10, {
       align: 'right',
     });
   }
@@ -333,7 +333,7 @@ export async function buildInvoicePdf(invoice: InvoiceData): Promise<jsPDF> {
 
 const QRIS_IMAGE_WIDTH = 40;
 
-/** Kotak "QRIS Payment" untuk invoice yang belum lunas: gambar QRIS + sisa tagihan. */
+/** Kotak "Pembayaran QRIS" untuk invoice yang belum lunas: gambar QRIS + sisa tagihan. */
 async function drawQrisBlock(
   doc: jsPDF,
   invoice: InvoiceData,
@@ -365,7 +365,7 @@ async function drawQrisBlock(
     textWidth
   );
   const paymentLines: string[] = doc.splitTextToSize(
-    `Payment reference: ${invoice.number}`,
+    `Referensi pembayaran: ${invoice.number}`,
     textWidth
   );
   const textH = 5 + instructionLines.length * 3.6 + 9 + paymentLines.length * 4;
@@ -388,7 +388,7 @@ async function drawQrisBlock(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(...COLOR_TEXT);
-  doc.text('QRIS Payment', textX, ty);
+  doc.text('Pembayaran QRIS', textX, ty);
   ty += 5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -396,7 +396,7 @@ async function drawQrisBlock(
   doc.text(instructionLines, textX, ty);
   ty += instructionLines.length * 3.6 + 2.5;
   doc.setFontSize(8.5);
-  doc.text('Amount to pay', textX, ty);
+  doc.text('Jumlah yang harus dibayar', textX, ty);
   ty += 4.5;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);

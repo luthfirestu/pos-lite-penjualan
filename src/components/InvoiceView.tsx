@@ -56,7 +56,7 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
       <div className="space-y-4 px-4 py-4">
         {invoice.customerName && (
           <div className="ml-auto w-full sm:w-60">
-            <p className="text-[11px] font-semibold text-slate-500">Customer</p>
+            <p className="text-[11px] font-semibold text-slate-500">Pelanggan</p>
             <p className="text-sm font-semibold break-words text-slate-900">
               {invoice.customerName}
             </p>
@@ -68,10 +68,10 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
         </h4>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <InfoItem label={`${invoice.kindLabel} Date`} value={formatInvoiceDate(invoice.date)} />
-          <InfoItem label="Salesperson" value={invoice.salesName} />
+          <InfoItem label={`Tanggal ${invoice.kindLabel}`} value={formatInvoiceDate(invoice.date)} />
+          <InfoItem label="Sales" value={invoice.salesName} />
           <InfoItem
-            label="Payment Method"
+            label="Metode Pembayaran"
             value={
               invoice.payments
                 .map((p) => paymentMethodLabel(p.method))
@@ -84,10 +84,10 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
         <table className="w-full text-left">
           <thead>
             <tr className="border-b-2 border-slate-800 text-[11px] font-bold text-slate-900">
-              <th className="py-1.5 pr-2">Description</th>
-              <th className="hidden py-1.5 pr-2 text-right sm:table-cell">Quantity</th>
-              <th className="hidden py-1.5 pr-2 text-right sm:table-cell">Unit Price</th>
-              <th className="py-1.5 text-right">Amount</th>
+              <th className="py-1.5 pr-2">Deskripsi</th>
+              <th className="hidden py-1.5 pr-2 text-right sm:table-cell">Jumlah</th>
+              <th className="hidden py-1.5 pr-2 text-right sm:table-cell">Harga Satuan</th>
+              <th className="py-1.5 text-right">Jumlah</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -106,12 +106,12 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
                   ))}
                   {line.isBonus && (
                     <p className="text-[11px] font-medium text-emerald-700">
-                      Bonus item
+                      {line.freeLabel ?? 'Item bonus'}
                     </p>
                   )}
                   {line.discountAmount > 0 && (
                     <p className="text-[11px] text-rose-600">
-                      Item discount: -{formatCurrency(line.discountAmount)}
+                      Diskon item: -{formatCurrency(line.discountAmount)}
                     </p>
                   )}
                 </td>
@@ -141,7 +141,7 @@ export function InvoiceView({ trx, salesName }: InvoiceViewProps) {
 
         {invoice.note && (
           <div className="rounded-lg bg-slate-50 px-3 py-2">
-            <p className="text-[11px] font-semibold text-slate-500">Note</p>
+            <p className="text-[11px] font-semibold text-slate-500">Catatan</p>
             <p className="text-slate-700">{invoice.note}</p>
           </div>
         )}
@@ -162,24 +162,24 @@ function QrisPaymentInfo({ invoice }: { invoice: InvoiceData }) {
       {!imageFailed && (
         <img
           src={INVOICE_COMPANY.qrisImageUrl}
-          alt="QRIS payment code"
+          alt="Kode pembayaran QRIS"
           onError={() => setImageFailed(true)}
           className="w-28 shrink-0 self-start rounded-md border border-slate-100 bg-white object-contain"
         />
       )}
       <div className="min-w-0 space-y-1">
-        <p className="text-sm font-bold text-slate-900">QRIS Payment</p>
+        <p className="text-sm font-bold text-slate-900">Pembayaran QRIS</p>
         <p className="text-[11px] text-slate-500">
           {INVOICE_COMPANY.qrisInstruction}
         </p>
         <div className="pt-1">
-          <p className="text-[11px] text-slate-500">Amount to pay</p>
+          <p className="text-[11px] text-slate-500">Jumlah yang harus dibayar</p>
           <p className="text-sm font-bold text-slate-900">
             {formatCurrency(invoice.amountDue)}
           </p>
         </div>
         <p className="text-[11px] text-slate-500">
-          Payment reference:{' '}
+          Referensi pembayaran:{' '}
           <span className="font-semibold break-all text-slate-700">
             {invoice.number}
           </span>
@@ -207,19 +207,19 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
       </div>
       {invoice.productDiscount > 0 && (
         <div className="flex justify-between text-rose-600">
-          <span>Product discount</span>
+          <span>Diskon produk</span>
           <span>-{formatCurrency(invoice.productDiscount)}</span>
         </div>
       )}
       {invoice.orderDiscount > 0 && (
         <div className="flex justify-between text-rose-600">
-          <span>Discount</span>
+          <span>Diskon</span>
           <span>-{formatCurrency(invoice.orderDiscount)}</span>
         </div>
       )}
       {invoice.taxAmount > 0 && (
         <div className="flex justify-between text-slate-600">
-          <span>Tax</span>
+          <span>Pajak</span>
           <span>{formatCurrency(invoice.taxAmount)}</span>
         </div>
       )}
@@ -233,7 +233,7 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
           <div key={idx} className="space-y-0.5">
             <div className="flex justify-between gap-2">
               <span>
-                Paid on {formatPaidDate(payment.paidAt, invoice.date)} via{' '}
+                Dibayar {formatPaidDate(payment.paidAt, invoice.date)} via{' '}
                 {paymentMethodLabel(payment.method)}
                 {payment.referenceNo ? ` (Ref: ${payment.referenceNo})` : ''}
               </span>
@@ -242,7 +242,7 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
             {payment.proofPath && <ProofLink path={payment.proofPath} />}
             {payment.tenderedAmount !== undefined && payment.tenderedAmount > 0 && (
               <div className="flex justify-between gap-2">
-                <span>Cash tendered</span>
+                <span>Uang diterima</span>
                 <span>{formatCurrency(payment.tenderedAmount)}</span>
               </div>
             )}
@@ -250,13 +250,13 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
         ))}
         {invoice.totalChange > 0 && (
           <div className="flex justify-between font-semibold text-emerald-700">
-            <span>Change</span>
+            <span>Kembalian</span>
             <span>{formatCurrency(invoice.totalChange)}</span>
           </div>
         )}
         {invoice.status === 'refunded' && (
           <div className="flex justify-between font-semibold text-rose-600">
-            <span>Refunded amount</span>
+            <span>Jumlah refund</span>
             <span>-{formatCurrency(invoice.refundedAmount)}</span>
           </div>
         )}
@@ -267,7 +267,7 @@ function InvoiceTotals({ invoice }: { invoice: InvoiceData }) {
           invoice.amountDue > 0 ? 'text-amber-700' : 'text-slate-900'
         }`}
       >
-        <span>Amount Due</span>
+        <span>Sisa Tagihan</span>
         <span>{formatCurrency(invoice.amountDue)}</span>
       </div>
     </div>
@@ -287,7 +287,7 @@ function ProofLink({ path }: { path: string }) {
       const resolved = await resolveProofUrl(path, getSupabaseClient());
       if (!resolved) {
         win?.close();
-        window.alert('Payment proof is not available (offline or not uploaded yet).');
+        window.alert('Bukti bayar belum tersedia (offline atau belum terunggah).');
         return;
       }
       if (win) win.location.href = resolved.url;
@@ -304,7 +304,7 @@ function ProofLink({ path }: { path: string }) {
       className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
     >
       <ImageIcon className="h-3 w-3" />
-      <span>{loading ? 'Opening...' : 'View payment proof'}</span>
+      <span>{loading ? 'Membuka...' : 'Lihat bukti bayar'}</span>
     </button>
   );
 }
@@ -335,8 +335,8 @@ export function InvoiceActions({ trx, salesName, showPrint = true }: InvoiceActi
       }
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : 'Unexpected error.';
-      window.alert(`Failed to generate document: ${message}`);
+        error instanceof Error ? error.message : 'Terjadi kesalahan.';
+      window.alert(`Gagal membuat dokumen: ${message}`);
     } finally {
       setBusy(null);
     }
@@ -351,7 +351,7 @@ export function InvoiceActions({ trx, salesName, showPrint = true }: InvoiceActi
         className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
       >
         <Download className="h-3.5 w-3.5" />
-        <span>{busy === 'download' ? 'Preparing...' : `Download ${kindLabel}`}</span>
+        <span>{busy === 'download' ? 'Menyiapkan...' : `Unduh ${kindLabel}`}</span>
       </button>
       {showPrint && (
         <button
@@ -361,7 +361,7 @@ export function InvoiceActions({ trx, salesName, showPrint = true }: InvoiceActi
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
         >
           <Printer className="h-3.5 w-3.5" />
-          <span>{busy === 'print' ? 'Preparing...' : 'Print'}</span>
+          <span>{busy === 'print' ? 'Menyiapkan...' : 'Cetak'}</span>
         </button>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Banknote, Camera, CheckCircle2, QrCode, X } from 'lucide-react';
+import { Banknote, Camera, CheckCircle2, ImageUp, QrCode, X } from 'lucide-react';
 import type { TransactionRecord } from '../db/schema';
 import { formatCurrency } from '../services/invoice';
 import { getAmountDue, registerPayment } from '../services/payment';
@@ -16,7 +16,7 @@ interface RegisterPaymentFormProps {
 
 /**
  * Konfirmasi pembayaran oleh sales untuk invoice yang belum lunas
- * (mirip tombol "Register Payment" di Odoo). Mendukung pembayaran sebagian.
+ * (mirip tombol "Catat Pembayaran" di Odoo). Mendukung pembayaran sebagian.
  */
 export function RegisterPaymentForm({
   trx,
@@ -34,6 +34,7 @@ export function RegisterPaymentForm({
   const [proofPreview, setProofPreview] = useState<string | null>(null);
   const [compressing, setCompressing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     return () => {
@@ -50,10 +51,11 @@ export function RegisterPaymentForm({
       setProofBlob(compressed);
       setProofPreview(URL.createObjectURL(compressed));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to read the image.');
+      setError(err instanceof Error ? err.message : 'Gagal membaca gambar.');
     } finally {
       setCompressing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
   };
 
@@ -68,11 +70,11 @@ export function RegisterPaymentForm({
     if (submitting) return;
     setError(null);
     if (numericAmount <= 0) {
-      setError('Enter a payment amount.');
+      setError('Masukkan jumlah pembayaran.');
       return;
     }
     if (numericAmount > amountDue) {
-      setError(`Amount cannot exceed the amount due (${formatCurrency(amountDue)}).`);
+      setError(`Jumlah tidak boleh melebihi sisa tagihan (${formatCurrency(amountDue)}).`);
       return;
     }
     setSubmitting(true);
@@ -89,7 +91,7 @@ export function RegisterPaymentForm({
       });
       onRegistered(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to register payment.');
+      setError(err instanceof Error ? err.message : 'Gagal mencatat pembayaran.');
     } finally {
       setSubmitting(false);
     }
@@ -114,9 +116,9 @@ export function RegisterPaymentForm({
   return (
     <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-white p-3 text-xs">
       <div className="flex items-center justify-between">
-        <p className="font-bold text-slate-900">Register Payment</p>
+        <p className="font-bold text-slate-900">Catat Pembayaran</p>
         <p className="text-slate-500">
-          Amount Due:{' '}
+          Sisa tagihan:{' '}
           <span className="font-semibold text-amber-700">
             {formatCurrency(amountDue)}
           </span>
@@ -125,49 +127,59 @@ export function RegisterPaymentForm({
 
       <div className="grid grid-cols-2 gap-2">
         {methodButton('qris', 'QRIS', QrCode)}
-        {methodButton('cash', 'Cash', Banknote)}
+        {methodButton('cash', 'Tunai', Banknote)}
       </div>
 
       <label className="block">
-        <span className="font-medium text-slate-600">Amount</span>
+        <span className="font-medium text-slate-600">Jumlah</span>
         <input
           type="number"
           min={1}
           max={amountDue}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          aria-label="Payment amount"
+          aria-label="Jumlah pembayaran"
           className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none"
         />
       </label>
       {numericAmount > 0 && numericAmount < amountDue && (
         <p className="text-[11px] text-sky-700">
-          Partial payment — remaining {formatCurrency(amountDue - numericAmount)}{' '}
-          stays due.
+          Bayar sebagian — sisa {formatCurrency(amountDue - numericAmount)}{' '}
+          tetap jadi tagihan.
         </p>
       )}
 
       <label className="block">
-        <span className="font-medium text-slate-600">Reference No (optional)</span>
+        <span className="font-medium text-slate-600">No. Referensi (opsional)</span>
         <input
           type="text"
           value={referenceNo}
           onChange={(e) => setReferenceNo(e.target.value)}
-          placeholder="Approval / trace code..."
-          aria-label="Payment reference"
+          placeholder="Kode approval / trace..."
+          aria-label="Referensi pembayaran"
           className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
         />
       </label>
 
       <div>
         <span className="font-medium text-slate-600">
-          Payment Proof (optional)
+          Bukti Bayar (opsional)
         </span>
+        {/* Kamera: atribut capture membuat Android/iOS langsung membuka kamera. */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          aria-label="Foto bukti bayar"
+          className="hidden"
+          onChange={(e) => void handleProofSelected(e.target.files?.[0])}
+        />
         <input
           ref={fileInputRef}
           type="file"
           accept="image/*"
-          aria-label="Payment proof photo"
+          aria-label="Foto bukti bayar"
           className="hidden"
           onChange={(e) => void handleProofSelected(e.target.files?.[0])}
         />
@@ -175,32 +187,45 @@ export function RegisterPaymentForm({
           <div className="mt-1 flex items-center gap-2 rounded-lg border border-slate-200 p-2">
             <img
               src={proofPreview}
-              alt="Payment proof preview"
+              alt="Pratinjau bukti bayar"
               className="h-16 w-16 shrink-0 rounded-md border border-slate-200 object-cover"
             />
             <div className="min-w-0 flex-1 text-[11px] text-slate-500">
-              <p className="font-semibold text-slate-700">Photo attached</p>
+              <p className="font-semibold text-slate-700">Foto terlampir</p>
               <p>{Math.round((proofBlob?.size ?? 0) / 1024)} KB (compressed)</p>
             </div>
             <button
               type="button"
               onClick={clearProof}
-              aria-label="Remove payment proof"
+              aria-label="Hapus bukti bayar"
               className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
+        ) : compressing ? (
+          <p className="mt-1 rounded-lg border border-dashed border-slate-300 bg-slate-50 py-2.5 text-center font-semibold text-slate-500">
+            Mengompres...
+          </p>
         ) : (
-          <button
-            type="button"
-            disabled={compressing}
-            onClick={() => fileInputRef.current?.click()}
-            className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 py-2.5 font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
-          >
-            <Camera className="h-3.5 w-3.5" />
-            <span>{compressing ? 'Compressing...' : 'Upload / Take Photo'}</span>
-          </button>
+          <div className="mt-1 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => cameraInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 py-2.5 font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span>Ambil Foto</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 py-2.5 font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              <ImageUp className="h-3.5 w-3.5" />
+              <span>Unggah</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -216,7 +241,7 @@ export function RegisterPaymentForm({
           onClick={onCancel}
           className="flex-1 rounded-lg border border-slate-200 py-2 font-semibold text-slate-700 hover:bg-slate-50"
         >
-          Cancel
+          Batal
         </button>
         <button
           type="button"
@@ -225,7 +250,7 @@ export function RegisterPaymentForm({
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
         >
           <CheckCircle2 className="h-3.5 w-3.5" />
-          <span>{submitting ? 'Saving...' : 'Confirm Payment'}</span>
+          <span>{submitting ? 'Menyimpan...' : 'Konfirmasi Pembayaran'}</span>
         </button>
       </div>
     </div>

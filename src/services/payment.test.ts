@@ -69,7 +69,7 @@ describe('payment status', () => {
 
     await expect(
       registerPayment(unpaid.id, { method: 'qris', amount: 20000 })
-    ).rejects.toThrow('exceeds the amount due');
+    ).rejects.toThrow('melebihi sisa tagihan');
 
     const paid = await registerPayment(unpaid.id, {
       method: 'qris',
@@ -81,6 +81,6 @@ describe('payment status', () => {
     expect(await db.syncQueue.count()).toBe(2);
     await expect(
       registerPayment(unpaid.id, { method: 'cash', amount: 1 })
-    ).rejects.toThrow('already fully paid');
+    ).rejects.toThrow('sudah lunas');
   });
 });

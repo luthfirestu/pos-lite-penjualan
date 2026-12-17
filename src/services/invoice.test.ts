@@ -69,14 +69,14 @@ describe('invoice data', () => {
     expect(output.startsWith('%PDF')).toBe(true);
     expect(output).toContain('TRX-260101-0001');
     expect(output).toContain('Siti Aminah');
-    expect(output).toContain('REFUNDED');
-    expect(output).not.toContain('QRIS Payment');
+    expect(output).toContain('REFUND');
+    expect(output).not.toContain('Pembayaran QRIS');
 
     const unpaidPdf = (
       await buildInvoicePdf(buildInvoiceData({ ...trx, payments: [] }))
     ).output();
-    expect(unpaidPdf).toContain('NOT PAID');
-    expect(unpaidPdf).toContain('QRIS Payment');
+    expect(unpaidPdf).toContain('BELUM DIBAYAR');
+    expect(unpaidPdf).toContain('Pembayaran QRIS');
     vi.unstubAllGlobals();
   });
 });

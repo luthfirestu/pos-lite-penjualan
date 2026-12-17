@@ -38,4 +38,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Kamera untuk foto bukti bayar (input file capture di WebView). -->
+    <uses-permission android:name="android.permission.CAMERA" />
 </manifest>

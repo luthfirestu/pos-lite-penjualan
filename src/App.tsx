@@ -147,7 +147,7 @@ function PosApp({
     void revalidateSession(session).then((next) => {
       if (cancelled) return;
       if (!next) {
-        window.alert('Your account has been deactivated or deleted. Please log in again.');
+        window.alert('Akun Anda telah dinonaktifkan atau dihapus. Silakan masuk lagi.');
         onLogout();
         return;
       }
@@ -278,8 +278,8 @@ function PosApp({
           </button>
 
           <div
-            title={isOnline ? 'Online' : 'Offline Mode'}
-            aria-label={isOnline ? 'Online' : 'Offline Mode'}
+            title={isOnline ? 'Online' : 'Mode Offline'}
+            aria-label={isOnline ? 'Online' : 'Mode Offline'}
             className={`flex h-7 w-7 items-center justify-center ${
               isOnline ? 'text-emerald-600' : 'text-slate-400'
             }`}
@@ -311,12 +311,12 @@ function PosApp({
           <button
             type="button"
             onClick={onLogout}
-            title="Log out"
-            aria-label="Log out"
+            title="Keluar"
+            aria-label="Keluar"
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-rose-50 hover:text-rose-700"
           >
             <LogOut className="h-4 w-4" />
-            <span className="hidden sm:inline">Log out</span>
+            <span className="hidden sm:inline">Keluar</span>
           </button>
         </div>
       </header>

@@ -4,16 +4,18 @@ import {
   Search,
   Barcode,
   Layers,
-  AlertTriangle,
   X,
   Minus,
   Plus,
   Package,
+  Gift,
+  Tag,
 } from 'lucide-react';
 import {
   db,
   type PosShape,
   type PriceUnit,
+  type FreeItemType,
   type Product,
   type ProductVariant,
   type SalesChannel,
@@ -21,6 +23,7 @@ import {
 } from '../../db/schema';
 import { usePosStore } from '../../stores/posStore';
 import { formatKg } from '../../services/lineAmount';
+import { FREE_ITEM_LABELS, FREE_ITEM_TYPES } from '../../services/freeItem';
 
 interface ProductGridProps {
   selectedCategoryId?: string;
@@ -94,6 +97,7 @@ export function ProductGrid({
 }: ProductGridProps) {
   const isBazaar = mode === 'bazaar';
   const addToCart = usePosStore((state) => state.addToCart);
+  const addFreeItem = usePosStore((state) => state.addFreeItem);
   const updateQty = usePosStore((state) => state.updateQty);
   const removeItem = usePosStore((state) => state.removeItem);
   const cartItems = usePosStore((state) => state.items);
@@ -112,6 +116,9 @@ export function ProductGrid({
   const [pcsDraft, setPcsDraft] = useState('1');
   const [weightDraft, setWeightDraft] = useState('');
   const [priceError, setPriceError] = useState('');
+  /** paid = dijual dengan harga; free = keluar gratis (bonus/tester/gift) untuk berita acara. */
+  const [entryKind, setEntryKind] = useState<'paid' | 'free'>('paid');
+  const [freeEntryType, setFreeEntryType] = useState<FreeItemType>('bonus');
   const editingIdsRef = useRef<Set<string>>(new Set());
 
   const categories = useLiveQuery(async () => {
@@ -213,7 +220,7 @@ export function ProductGrid({
       const fixedPrice = fixedPriceOf(product, variant);
       if (fixedPrice <= 0) {
         window.alert(
-          `${product.name} has no price yet. Set its price in Items before selling it at the bazaar.`
+          `${product.name} belum punya harga. Isi harganya di Items sebelum dijual di bazar.`
         );
         return;
       }
@@ -238,6 +245,7 @@ export function ProductGrid({
     setPcsDraft('1');
     setWeightDraft('');
     setPriceError('');
+    setEntryKind('paid');
     setPriceRequest({ product, variant });
   };
 
@@ -251,20 +259,30 @@ export function ProductGrid({
 
   const handleConfirmPrice = () => {
     if (!priceRequest) return;
+    if (entryKind === 'free') {
+      const qty = Number(pcsDraft);
+      if (!pcsDraft || Number.isNaN(qty) || qty <= 0) {
+        setPriceError('Jumlah harus lebih dari 0.');
+        return;
+      }
+      addFreeItem(priceRequest.product, freeEntryType, qty);
+      closePriceModal();
+      return;
+    }
     const price = Number(priceDraft);
     if (!priceDraft || Number.isNaN(price) || price <= 0) {
-      setPriceError('Price is required and must be greater than 0.');
+      setPriceError('Harga wajib diisi dan harus lebih dari 0.');
       return;
     }
     if (priceUnit === 'kg') {
       const pcs = Number(pcsDraft);
       const weight = Number(weightDraft);
       if (!pcsDraft || Number.isNaN(pcs) || pcs < 1) {
-        setPriceError('Quantity (pcs) must be at least 1.');
+        setPriceError('Jumlah (pcs) minimal 1.');
         return;
       }
       if (!weightDraft || Number.isNaN(weight) || weight <= 0) {
-        setPriceError('Total weight (kg) is required and must be greater than 0.');
+        setPriceError('Berat total (kg) wajib diisi dan harus lebih dari 0.');
         return;
       }
       addToCart(
@@ -289,10 +307,6 @@ export function ProductGrid({
   };
 
   const handleProductClick = (product: Product) => {
-    if (product.trackStock && product.stock <= 0) {
-      return;
-    }
-
     if (product.variants && product.variants.length > 0) {
       setVariantModalProduct(product);
       return;
@@ -370,7 +384,6 @@ export function ProductGrid({
     product: Product
   ) => {
     e.stopPropagation();
-    if (product.trackStock && product.stock <= 0) return;
 
     if (product.variants && product.variants.length > 0) {
       setVariantModalProduct(product);
@@ -444,7 +457,7 @@ export function ProductGrid({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           onKeyDown={handleSearchKeyDown}
-          placeholder="Search item name, SKU, or scan barcode (press Enter)..."
+          placeholder="Cari nama item, SKU, atau scan barcode (tekan Enter)..."
           className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
         />
         <Barcode className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -455,10 +468,10 @@ export function ProductGrid({
         {filteredProducts.length === 0 ? (
           <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
             <p className="text-sm font-medium text-slate-600">
-              No items found
+              Item tidak ditemukan
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Try another keyword or switch category.
+              Coba kata kunci lain atau ganti kategori.
             </p>
           </div>
         ) : (
@@ -474,12 +487,6 @@ export function ProductGrid({
             const selectedInfo = cartQtyByProduct.get(product.id);
             const selectedQty = selectedInfo?.qty ?? 0;
 
-            const outOfStock = product.trackStock && product.stock <= 0;
-            const lowStock =
-              product.trackStock &&
-              !outOfStock &&
-              product.stock <= product.lowStockThreshold;
-
             const displayQty =
               qtyDrafts[product.id] ?? formatQtyDisplay(selectedQty, soldBy);
 
@@ -487,8 +494,7 @@ export function ProductGrid({
               <div
                 key={product.id}
                 role="button"
-                tabIndex={outOfStock ? -1 : 0}
-                aria-disabled={outOfStock}
+                tabIndex={0}
                 onClick={() => handleProductClick(product)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -500,16 +506,12 @@ export function ProductGrid({
                   borderColor: selectedQty > 0 ? itemColor : `${itemColor}45`,
                   backgroundColor: `${itemColor}0a`,
                 }}
-                className={`group flex h-full flex-col justify-between rounded-2xl border p-2.5 text-left transition select-none ${
-                  outOfStock
-                    ? 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-60'
-                    : 'cursor-pointer hover:shadow-sm active:scale-[0.99]'
-                }`}
+                className={`group flex h-full flex-col justify-between rounded-2xl border p-2.5 text-left transition select-none cursor-pointer hover:shadow-sm active:scale-[0.99]`}
               >
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-1">
                     <span className="inline-flex max-w-full truncate rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                      {catInfo?.name ?? 'General'}
+                      {catInfo?.name ?? 'Umum'}
                     </span>
 
                     {product.variants.length > 0 && (
@@ -561,12 +563,12 @@ export function ProductGrid({
                       {isBazaar
                         ? product.price > 0
                           ? formatCurrency(product.price)
-                          : <span className="font-medium text-rose-600">No price</span>
+                          : <span className="font-medium text-rose-600">Belum ada harga</span>
                         : lastPriceByProduct.has(product.id)
                           ? `${formatCurrency(lastPriceByProduct.get(product.id)?.price ?? 0)}${
                               lastPriceByProduct.get(product.id)?.unit === 'kg' ? '/kg' : ''
                             }`
-                          : ''}
+                          : <span className="font-medium text-slate-400">Tap untuk isi harga</span>}
                       {cartKgByProduct.has(product.id) && (
                         <span className="block text-[10px] font-medium text-slate-500">
                           {formatKg(cartKgByProduct.get(product.id)?.kg ?? 0)}
@@ -574,24 +576,6 @@ export function ProductGrid({
                       )}
                     </span>
 
-                    {outOfStock ? (
-                      <span className="text-[10px] font-semibold text-rose-600">
-                        Out of Stock
-                      </span>
-                    ) : product.trackStock ? (
-                      <span
-                        className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
-                          lowStock ? 'text-amber-600' : 'text-slate-500'
-                        }`}
-                      >
-                        {lowStock && <AlertTriangle className="h-2.5 w-2.5" />}
-                        Stock: {formatQtyDisplay(product.stock, soldBy)}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-slate-400">
-                        Untracked
-                      </span>
-                    )}
                   </div>
 
                   {/* Stepper (- qty +) When Item Is Selected in Cart */}
@@ -632,7 +616,6 @@ export function ProductGrid({
 
                       <button
                         type="button"
-                        disabled={outOfStock}
                         onClick={(e) => handleIncrement(e, product)}
                         aria-label={`Increase ${product.name} quantity`}
                         className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-600 text-white transition hover:bg-emerald-700 active:scale-95 disabled:opacity-40"
@@ -655,7 +638,7 @@ export function ProductGrid({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h4 className="text-base font-semibold text-slate-900">
-                  Select Variant
+                  Pilih Varian
                 </h4>
                 <p className="text-xs text-slate-500">
                   {variantModalProduct.name}
@@ -676,7 +659,7 @@ export function ProductGrid({
                 onClick={() => handleSelectVariant(variantModalProduct)}
                 className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm hover:border-emerald-500 hover:bg-emerald-50/50"
               >
-                <span className="font-medium text-slate-800">Standard</span>
+                <span className="font-medium text-slate-800">Standar</span>
                 {isBazaar && (
                   <span className="text-xs font-semibold text-emerald-700">
                     {formatCurrency(fixedPriceOf(variantModalProduct))}
@@ -725,27 +708,119 @@ export function ProductGrid({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h4 className="text-base font-semibold text-slate-900">
-                  Selling Price
+                  {entryKind === 'free' ? 'Barang Gratis' : 'Harga Jual'}
                 </h4>
                 <p className="text-xs text-slate-500">
                   {priceRequest.product.name}
                   {priceRequest.variant ? ` • ${priceRequest.variant.name}` : ''}
                   {(priceRequest.product.soldBy ?? 'each') === 'weight'
-                    ? ' (per unit of weight)'
+                    ? ' (per satuan berat)'
                     : ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closePriceModal}
-                aria-label="Cancel"
+                aria-label="Batal"
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            {(priceRequest.product.soldBy ?? 'each') === 'each' && (
+            <div
+              role="radiogroup"
+              aria-label="Item type"
+              className="mt-4 grid grid-cols-2 gap-2"
+            >
+              {(
+                [
+                  { id: 'paid', label: 'Dijual', hint: 'Isi harga', icon: Tag },
+                  { id: 'free', label: 'Gratis', hint: 'Bonus / tester / gift', icon: Gift },
+                ] as const
+              ).map((opt) => {
+                const active = entryKind === opt.id;
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      setEntryKind(opt.id);
+                      setPriceError('');
+                      if (opt.id === 'free' && !pcsDraft) setPcsDraft('1');
+                    }}
+                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                      active
+                        ? opt.id === 'free'
+                          ? 'border-violet-500 bg-violet-50 text-violet-800'
+                          : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{opt.label}</span>
+                      <span className="block truncate text-[10px] opacity-75">{opt.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {entryKind === 'free' && (
+              <div className="mt-4 space-y-3">
+                <div
+                  role="radiogroup"
+                  aria-label="Jenis barang gratis"
+                  className="grid grid-cols-3 gap-1.5"
+                >
+                  {FREE_ITEM_TYPES.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      role="radio"
+                      aria-checked={freeEntryType === type}
+                      onClick={() => setFreeEntryType(type)}
+                      className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
+                        freeEntryType === type
+                          ? 'border-violet-500 bg-violet-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {FREE_ITEM_LABELS[type]}
+                    </button>
+                  ))}
+                </div>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-slate-600">
+                    Jumlah
+                  </span>
+                  <input
+                    type="text"
+                    inputMode={(priceRequest.product.soldBy ?? 'each') === 'weight' ? 'decimal' : 'numeric'}
+                    aria-label="Free quantity"
+                    autoFocus
+                    value={pcsDraft}
+                    onChange={(e) => {
+                      setPcsDraft(
+                        sanitizeQtyInput(e.target.value, priceRequest.product.soldBy ?? 'each')
+                      );
+                      setPriceError('');
+                    }}
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-lg font-bold text-slate-900 focus:border-violet-500 focus:outline-none"
+                  />
+                </label>
+                <p className="rounded-xl bg-violet-50 px-3 py-2 text-[11px] text-violet-800">
+                  Dicatat Rp 0 dan masuk berita acara sebagai{' '}
+                  <b>{FREE_ITEM_LABELS[freeEntryType]}</b>.
+                </p>
+              </div>
+            )}
+
+            {entryKind === 'paid' && (priceRequest.product.soldBy ?? 'each') === 'each' && (
               <div
                 role="radiogroup"
                 aria-label="Price unit"
@@ -773,9 +848,10 @@ export function ProductGrid({
               </div>
             )}
 
+            {entryKind === 'paid' && (
             <label className="mt-4 block">
               <span className="mb-1.5 block text-xs font-medium text-slate-600">
-                {priceUnit === 'kg' ? 'Price per kg (Rp)' : 'Price per item (Rp)'}
+                {priceUnit === 'kg' ? 'Harga per kg (Rp)' : 'Harga per item (Rp)'}
               </span>
               <input
                 type="text"
@@ -796,7 +872,8 @@ export function ProductGrid({
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-lg font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
               />
             </label>
-            {priceUnit === 'kg' && (() => {
+            )}
+            {entryKind === 'paid' && priceUnit === 'kg' && (() => {
               const price = Number(priceDraft) || 0;
               const pcs = Number(pcsDraft) || 0;
               const weight = Number(weightDraft) || 0;
@@ -809,7 +886,7 @@ export function ProductGrid({
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <label className="block">
                       <span className="mb-1.5 block text-xs font-medium text-slate-600">
-                        Quantity (pcs)
+                        Jumlah (pcs)
                       </span>
                       <input
                         type="text"
@@ -826,7 +903,7 @@ export function ProductGrid({
                     </label>
                     <label className="block">
                       <span className="mb-1.5 block text-xs font-medium text-slate-600">
-                        Total weight (kg)
+                        Berat total (kg)
                       </span>
                       <input
                         type="text"
@@ -853,7 +930,7 @@ export function ProductGrid({
                       </span>
                     </div>
                     <div className="flex justify-between gap-2 border-t border-slate-200 pt-1">
-                      <span>Total {priceRequest.product.name} in cart</span>
+                      <span>Total {priceRequest.product.name} di keranjang</span>
                       <span className="font-semibold text-emerald-700">
                         {inCart.pcs + pcs} pcs •{' '}
                         {formatKg(roundToThreeDecimals(inCart.kg + weight))}
@@ -876,13 +953,17 @@ export function ProductGrid({
                 onClick={closePriceModal}
                 className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
-                Cancel
+                Batal
               </button>
               <button
                 type="submit"
-                className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-white ${
+                  entryKind === 'free'
+                    ? 'bg-violet-600 hover:bg-violet-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
               >
-                Add
+                {entryKind === 'free' ? `Tambah ${FREE_ITEM_LABELS[freeEntryType]}` : 'Tambah'}
               </button>
             </div>
           </form>

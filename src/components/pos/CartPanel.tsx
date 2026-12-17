@@ -19,6 +19,7 @@ import {
   channelOf,
   db,
   type DiscountPreset,
+  type FreeItemType,
   type Product,
   type SalesChannel,
   type SoldBy,
@@ -26,6 +27,11 @@ import {
 import { calculateCartTotals, usePosStore } from '../../stores/posStore';
 import { useAuthStore } from '../../stores/authStore';
 import { formatKg, lineGrossOf } from '../../services/lineAmount';
+import {
+  FREE_ITEM_LABELS,
+  FREE_ITEM_TYPES,
+  freeTypeOf,
+} from '../../services/freeItem';
 
 interface CartPanelProps {
   /** Mode kasir: dipakai untuk memisahkan tiket open sales & bazaar. */
@@ -107,6 +113,7 @@ export function CartPanel({
     setCustomerName,
     clearCart,
     saveAsOpenTicket,
+    addFreeItem,
   } = usePosStore();
 
   const currentUserId = useAuthStore((state) => state.session?.userId);
@@ -126,6 +133,7 @@ export function CartPanel({
   const [showBonusModal, setShowBonusModal] = useState(false);
   const [bonusSearch, setBonusSearch] = useState('');
   const [bonusQty, setBonusQty] = useState('1');
+  const [freeType, setFreeType] = useState<FreeItemType>('tester');
 
   const liveDiscounts =
     useLiveQuery(async () => {
@@ -171,54 +179,8 @@ export function CartPanel({
   }, [products, bonusSearch]);
 
   const handleAddBonusProduct = (product: Product) => {
-    const soldBy: SoldBy = product.soldBy ?? 'each';
     const parsedQty = Number(bonusQty);
-    const rawQty = !Number.isNaN(parsedQty) && parsedQty > 0 ? parsedQty : 1;
-    const qtyToAdd =
-      soldBy === 'weight' ? roundToThreeDecimals(rawQty) : Math.max(1, Math.round(rawQty));
-
-    const bonusLineId = `${product.id}__bonus`;
-
-    usePosStore.setState((state) => {
-      const existing = state.items.find((i) => i.lineId === bonusLineId);
-      if (existing) {
-        const nextQty =
-          existing.soldBy === 'weight'
-            ? roundToThreeDecimals(existing.qty + qtyToAdd)
-            : Math.round(existing.qty + qtyToAdd);
-        return {
-          items: state.items.map((i) =>
-            i.lineId === bonusLineId
-              ? {
-                  ...i,
-                  qty: nextQty,
-                  unitPrice: 0,
-                  productName: `${product.name} (Bonus)`,
-                  isBonus: true,
-                }
-              : i
-          ),
-        };
-      }
-
-      return {
-        items: [
-          ...state.items,
-          {
-            lineId: bonusLineId,
-            productId: product.id,
-            productName: `${product.name} (Bonus)`,
-            unitPrice: 0,
-            unitCost: product.cost,
-            qty: qtyToAdd,
-            soldBy,
-            discountAmount: 0,
-            isBonus: true,
-          },
-        ],
-      };
-    });
-
+    addFreeItem(product, freeType, !Number.isNaN(parsedQty) && parsedQty > 0 ? parsedQty : 1);
     setShowBonusModal(false);
     setBonusSearch('');
     setBonusQty('1');
@@ -448,7 +410,7 @@ export function CartPanel({
         <div className="flex items-center gap-2">
           <ShoppingCart className="h-4 w-4 text-emerald-600" />
           <h2 className="text-sm font-semibold text-slate-900">
-            Cart {activeTicketLabel ? `• ${activeTicketLabel}` : ''}
+            Keranjang {activeTicketLabel ? `• ${activeTicketLabel}` : ''}
           </h2>
         </div>
 
@@ -456,10 +418,11 @@ export function CartPanel({
           <button
             type="button"
             onClick={() => setShowBonusModal(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+            title="Tambah barang gratis (bonus / tester / gift) untuk berita acara"
+            className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-700 hover:bg-violet-100"
           >
             <Gift className="h-3.5 w-3.5" />
-            <span>Bonus</span>
+            <span>+ Bonus</span>
           </button>
 
           <button
@@ -468,7 +431,7 @@ export function CartPanel({
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
           >
             <FolderOpen className="h-3.5 w-3.5 text-amber-600" />
-            <span>Tickets</span>
+            <span>Tiket</span>
             {openTicketsCount > 0 && (
               <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
                 {openTicketsCount}
@@ -485,7 +448,7 @@ export function CartPanel({
                 setQtyDrafts({});
                 clearCart();
               }}
-              title="Clear cart"
+              title="Kosongkan keranjang"
               className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
             >
               <Trash2 className="h-4 w-4" />
@@ -500,10 +463,10 @@ export function CartPanel({
           <div className="flex h-full flex-col items-center justify-center py-12 text-center">
             <ShoppingCart className="h-9 w-9 text-slate-300" />
             <p className="mt-2 text-sm font-medium text-slate-500">
-              Cart is empty
+              Keranjang kosong
             </p>
             <p className="mt-0.5 text-xs text-slate-400">
-              Tap an item on the left to add it to the order.
+              Tap item untuk menambahkannya ke pesanan.
             </p>
           </div>
         ) : (
@@ -512,7 +475,8 @@ export function CartPanel({
             const soldBy: SoldBy = isPerKg
               ? 'each'
               : productSoldByMap.get(item.productId) ?? 'each';
-            const isBonusLine = item.lineId.endsWith('__bonus');
+            const lineFreeType = freeTypeOf(item);
+            const isBonusLine = lineFreeType !== null;
             const lineGross = lineGrossOf(item);
             const lineSubtotal = Math.max(0, lineGross - item.discountAmount);
             const displayQty =
@@ -521,7 +485,11 @@ export function CartPanel({
             return (
               <div
                 key={item.lineId}
-                className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
+                className={`space-y-2 rounded-xl border p-2.5 ${
+                  isBonusLine
+                    ? 'border-violet-200 bg-violet-50/60'
+                    : 'border-slate-100 bg-slate-50/70'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
@@ -529,9 +497,9 @@ export function CartPanel({
                       {item.productName}
                     </p>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                      {isBonusLine && (
-                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          FREE / BONUS
+                      {lineFreeType && (
+                        <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                          FREE / {FREE_ITEM_LABELS[lineFreeType].toUpperCase()}
                         </span>
                       )}
                       {item.variantName && (
@@ -541,7 +509,7 @@ export function CartPanel({
                       )}
                       <span>
                         @{formatCurrency(item.unitPrice)}
-                        {isPerKg ? '/kg' : soldBy === 'weight' ? ' / unit wt' : ''}
+                        {isPerKg ? '/kg' : soldBy === 'weight' ? ' / satuan berat' : ''}
                       </span>
                       {isPerKg && (
                         <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
@@ -612,7 +580,7 @@ export function CartPanel({
 
                 {isPerKg && (
                   <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px] text-slate-600">
-                    <span>Total weight</span>
+                    <span>Berat total</span>
                     <span className="flex items-center gap-1">
                       <input
                         type="text"
@@ -651,7 +619,7 @@ export function CartPanel({
                       aria-label={`Discount for ${item.productName}`}
                       className="w-full min-w-0 truncate bg-transparent text-slate-700 focus:outline-none"
                     >
-                      <option value="">Item Discount (None)</option>
+                      <option value="">Diskon Item (Tidak ada)</option>
                       {liveDiscounts.map((disc) => (
                         <option key={disc.id} value={disc.id}>
                           {disc.name} (
@@ -673,7 +641,7 @@ export function CartPanel({
       {/* Akumulasi berat item yang dijual per kg */}
       {kgSummary.length > 0 && (
         <div className="border-t border-slate-200 bg-amber-50/60 px-4 py-2 text-xs">
-          <p className="mb-1 font-semibold text-amber-900">Total weight per item</p>
+          <p className="mb-1 font-semibold text-amber-900">Berat total per item</p>
           {kgSummary.map((row) => (
             <div key={row.name} className="flex justify-between gap-2 text-slate-700">
               <span className="truncate">{row.name}</span>
@@ -693,8 +661,8 @@ export function CartPanel({
             type="text"
             value={customerName}
             onChange={(e) => setCustomerName(e.target.value)}
-            placeholder="Customer name..."
-            aria-label="Customer name"
+            placeholder="Nama pelanggan..."
+            aria-label="Nama pelanggan"
             maxLength={80}
             className="w-full min-w-0 bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none"
           />
@@ -705,10 +673,10 @@ export function CartPanel({
             <select
               value={selectedDiscountId}
               onChange={(e) => handleDiscountChange(e.target.value)}
-              aria-label="Select order discount"
+              aria-label="Pilih diskon pesanan"
               className="w-full min-w-0 truncate bg-transparent text-slate-900 focus:outline-none"
             >
-              <option value="">Order Discount</option>
+              <option value="">Diskon Pesanan</option>
               {liveDiscounts.map((disc) => (
                 <option key={disc.id} value={disc.id}>
                   {disc.name} (
@@ -727,7 +695,7 @@ export function CartPanel({
               type="text"
               value={orderNote}
               onChange={(e) => setOrderNote(e.target.value)}
-              placeholder="Note..."
+              placeholder="Catatan..."
               className="w-full min-w-0 bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none"
             />
           </label>
@@ -740,7 +708,7 @@ export function CartPanel({
           </div>
           {totals.discountTotal > 0 && (
             <div className="flex justify-between text-rose-600">
-              <span>Discount</span>
+              <span>Diskon</span>
               <span>-{formatCurrency(totals.discountTotal)}</span>
             </div>
           )}
@@ -764,7 +732,7 @@ export function CartPanel({
               type="text"
               value={ticketLabelInput}
               onChange={(e) => setTicketLabelInput(e.target.value)}
-              placeholder="Table / customer name (optional)"
+              placeholder="Nama meja / pelanggan (opsional)"
               className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
             />
             <button
@@ -773,7 +741,7 @@ export function CartPanel({
               disabled={savingTicket}
               className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
             >
-              Save
+              Simpan
             </button>
           </div>
         )}
@@ -792,7 +760,7 @@ export function CartPanel({
             className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <BookmarkPlus className="h-4 w-4" />
-            <span>Save Ticket</span>
+            <span>Simpan Tiket</span>
           </button>
 
           <button
@@ -802,7 +770,7 @@ export function CartPanel({
             className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CreditCard className="h-4 w-4" />
-            <span>Pay</span>
+            <span>Bayar</span>
           </button>
         </div>
       </div>
@@ -815,7 +783,7 @@ export function CartPanel({
               <div className="flex items-center gap-2">
                 <Gift className="h-4 w-4 text-emerald-600" />
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Add Bonus Product (Rp 0)
+                  Tambah Barang Gratis (Rp 0)
                 </h3>
               </div>
               <button
@@ -828,6 +796,28 @@ export function CartPanel({
             </div>
 
             <div className="space-y-3 border-b border-slate-100 p-3">
+              <div
+                role="radiogroup"
+                aria-label="Jenis barang gratis"
+                className="grid grid-cols-3 gap-1.5"
+              >
+                {FREE_ITEM_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    role="radio"
+                    aria-checked={freeType === type}
+                    onClick={() => setFreeType(type)}
+                    className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
+                      freeType === type
+                        ? 'border-emerald-500 bg-emerald-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {FREE_ITEM_LABELS[type]}
+                  </button>
+                ))}
+              </div>
               <div className="flex items-center gap-2">
                 <label className="relative flex-1">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -835,7 +825,7 @@ export function CartPanel({
                     type="text"
                     value={bonusSearch}
                     onChange={(e) => setBonusSearch(e.target.value)}
-                    placeholder="Search product or SKU..."
+                    placeholder="Cari produk atau SKU..."
                     autoFocus
                     className="w-full rounded-lg border border-slate-200 py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
                   />
@@ -859,7 +849,7 @@ export function CartPanel({
             <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
               {filteredBonusProducts.length === 0 ? (
                 <p className="py-8 text-center text-xs text-slate-400">
-                  No products found.
+                  Produk tidak ditemukan.
                 </p>
               ) : (
                 filteredBonusProducts.map((product) => (
@@ -875,7 +865,6 @@ export function CartPanel({
                       </p>
                       <p className="text-[11px] text-slate-500">
                         SKU: {product.sku || '-'}
-                        {product.trackStock ? ` • Stock: ${product.stock}` : ''}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">

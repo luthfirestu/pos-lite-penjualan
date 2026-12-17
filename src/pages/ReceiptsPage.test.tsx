@@ -58,12 +58,12 @@ describe('receipt management', () => {
     const user = userEvent.setup();
     render(<ReceiptsPage />);
 
-    const search = screen.getByPlaceholderText('Search receipt no., customer or item...');
+    const search = screen.getByPlaceholderText('Cari no. struk, pelanggan, atau item...');
     await user.type(search, 'coffee');
     expect(await screen.findByText('TRX-260101-0001')).toBeInTheDocument();
     await user.clear(search);
     await user.type(search, 'missing');
-    expect(screen.getByText('No receipts recorded yet.')).toBeInTheDocument();
+    expect(screen.getByText('Belum ada struk.')).toBeInTheDocument();
     await user.clear(search);
 
     await user.click(await screen.findByText('TRX-260101-0001'));
@@ -77,7 +77,7 @@ describe('receipt management', () => {
       expect(await db.products.get('coffee')).toMatchObject({ stock: 5 });
       expect(await db.syncQueue.count()).toBe(2);
     });
-    expect(await screen.findAllByText('Refunded')).toHaveLength(2);
+    expect(await screen.findAllByText('Refund')).toHaveLength(2);
   });
 
   it('shows original item prices and separates item and order discounts', async () => {
@@ -98,7 +98,7 @@ describe('receipt management', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByText('TRX-260101-0001'));
 
-    expect(await screen.findByText(/Item discount:/)).toHaveTextContent(
+    expect(await screen.findByText(/Diskon item:/)).toHaveTextContent(
       'Rp 1.000'
     );
     expect(
@@ -106,8 +106,8 @@ describe('receipt management', () => {
         content.replace(/\u00a0/g, ' ').includes('2 x Rp 10.000')
       )
     ).toBeInTheDocument();
-    expect(screen.getByText('Product discount')).toBeInTheDocument();
-    expect(screen.getByText('Discount')).toBeInTheDocument();
+    expect(screen.getByText('Diskon produk')).toBeInTheDocument();
+    expect(screen.getByText('Diskon')).toBeInTheDocument();
     expect(screen.getByText('Subtotal').parentElement).toHaveTextContent(
       'Rp 20.000'
     );
@@ -119,19 +119,19 @@ describe('receipt management', () => {
     render(<ReceiptsPage />);
 
     await user.click(await screen.findByText('TRX-260101-0001'));
-    expect(screen.getByText('QRIS Payment')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel Invoice' })).toBeInTheDocument();
+    expect(screen.getByText('Pembayaran QRIS')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Batalkan Invoice' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Register Payment' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm Payment' }));
+    await user.click(screen.getByRole('button', { name: 'Catat Pembayaran' }));
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
 
     await waitFor(async () => {
       const saved = await db.transactions.get('trx-1');
       expect(saved?.payments).toMatchObject([{ method: 'qris', amount: 20000 }]);
     });
-    expect(screen.queryByText('QRIS Payment')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pembayaran QRIS')).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Register Payment' })
+      screen.queryByRole('button', { name: 'Catat Pembayaran' })
     ).not.toBeInTheDocument();
   });
 });

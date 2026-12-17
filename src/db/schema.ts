@@ -21,6 +21,14 @@ export type SoldBy = 'each' | 'weight';
 export type PriceUnit = 'pcs' | 'kg';
 
 /**
+ * Jenis barang yang keluar gratis (harga Rp 0) dan dicatat di berita acara.
+ * - bonus: bonus pembelian.
+ * - tester: sampel/tester untuk dicoba pelanggan.
+ * - gift: hadiah/gift.
+ */
+export type FreeItemType = 'bonus' | 'tester' | 'gift';
+
+/**
  * - superuser: kelola semua data, bisa jualan harian & bazaar.
  * - sales: jualan harian, harga diisi per transaksi.
  * - bazaar: akun kasir bazaar (mis. "general"), harga patokan dari master Items.
@@ -174,7 +182,10 @@ export interface CartItem {
   /** Berat total baris dalam kg, dipakai jika priceUnit = 'kg'. */
   weightKg?: number;
   discountAmount: number;
+  /** true untuk semua barang gratis (Rp 0): bonus, tester, maupun gift. */
   isBonus?: boolean;
+  /** Jenis barang gratis untuk berita acara. Kosong + isBonus = 'bonus' (transaksi lama). */
+  freeType?: FreeItemType;
   note?: string;
 }
 

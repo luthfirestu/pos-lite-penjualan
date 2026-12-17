@@ -17,7 +17,7 @@ export function salesNameOf(
   return trx.salesName ?? (trx.salesId ? trx.salesId : BUILTIN_ADMIN_SESSION.displayName);
 }
 
-/** Nama sales memakai nama akun terbaru (mis. akun admin yang diganti jadi "General"). */
+/** Nama sales memakai nama akun terbaru (mis. akun admin yang diganti jadi "Umum"). */
 export function useSalesNameOf(): (
   trx: Pick<TransactionRecord, 'salesId' | 'salesName'>
 ) => string {
@@ -70,10 +70,10 @@ export function SalesFilterSelect({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        aria-label="Filter by sales"
+        aria-label="Filter sales"
         className="bg-transparent font-medium text-slate-800 focus:outline-none"
       >
-        <option value={ALL_SALES}>All Sales</option>
+        <option value={ALL_SALES}>Semua Sales</option>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
             {option.name}
@@ -86,12 +86,43 @@ export function SalesFilterSelect({
 
 export type ChannelFilter = 'all' | SalesChannel;
 
-export function filterByChannel<T extends { channel?: SalesChannel }>(
+type ChannelRecord = Pick<TransactionRecord, 'salesId' | 'channel'>;
+
+/**
+ * Jenis transaksi untuk laporan. Semua penjualan akun ber-role bazaar
+ * (mis. "general") dihitung Bazar, termasuk transaksi lamanya yang belum
+ * punya channel.
+ */
+export function transactionChannelOf(
+  trx: ChannelRecord,
+  bazaarOwnerIds: ReadonlySet<string>
+): SalesChannel {
+  return bazaarOwnerIds.has(salesIdOf(trx)) ? 'bazaar' : channelOf(trx);
+}
+
+/** Id akun ber-role bazaar (aktif maupun tidak, selama belum dihapus). */
+export function useBazaarOwnerIds(): ReadonlySet<string> {
+  const users = useLiveQuery(() => db.users.toArray(), []);
+  return useMemo(
+    () =>
+      new Set(
+        (users ?? [])
+          .filter((u) => !u.isDeleted && u.role === 'bazaar')
+          .map((u) => u.id)
+      ),
+    [users]
+  );
+}
+
+export function filterByChannel<T extends ChannelRecord>(
   records: T[],
-  filter: ChannelFilter
+  filter: ChannelFilter,
+  bazaarOwnerIds: ReadonlySet<string> = new Set()
 ): T[] {
   if (filter === 'all') return records;
-  return records.filter((record) => channelOf(record) === filter);
+  return records.filter(
+    (record) => transactionChannelOf(record, bazaarOwnerIds) === filter
+  );
 }
 
 /** Pilih transaksi harian sales, bazaar, atau semuanya. */
@@ -108,12 +139,12 @@ export function ChannelFilterSelect({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as ChannelFilter)}
-        aria-label="Filter by transaction type"
+        aria-label="Filter jenis transaksi"
         className="bg-transparent font-medium text-slate-800 focus:outline-none"
       >
-        <option value="all">Daily + Bazaar</option>
-        <option value="sales">Daily Sales</option>
-        <option value="bazaar">Bazaar</option>
+        <option value="all">Harian + Bazar</option>
+        <option value="sales">Penjualan Harian</option>
+        <option value="bazaar">Bazar</option>
       </select>
     </label>
   );

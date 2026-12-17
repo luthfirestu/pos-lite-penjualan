@@ -26,6 +26,8 @@ import {
   SalesFilterSelect,
   ChannelFilterSelect,
   filterByChannel,
+  transactionChannelOf,
+  useBazaarOwnerIds,
   type ChannelFilter,
   salesIdOf,
   useSalesNameOf,
@@ -75,7 +77,7 @@ function formatMonthYearLabel(monthYearKey: string): string {
   const year = Number(yearStr);
   const monthIndex = Number(monthStr) - 1;
   if (!year || monthIndex < 0 || monthIndex > 11) return monthYearKey;
-  return new Date(year, monthIndex, 1).toLocaleDateString('en-US', {
+  return new Date(year, monthIndex, 1).toLocaleDateString('id-ID', {
     month: 'long',
     year: 'numeric',
   });
@@ -107,14 +109,17 @@ export function ReceiptsPage() {
     }, [session]) ?? [];
   const salesNameOf = useSalesNameOf();
   const salesOptions = useSalesOptions(canSeeAllSales ? scopedTransactions : []);
+  const bazaarOwnerIds = useBazaarOwnerIds();
 
   const transactions = useMemo(() => {
     const bySales =
       canSeeAllSales && selectedSalesId !== ALL_SALES
         ? scopedTransactions.filter((t) => salesIdOf(t) === selectedSalesId)
         : scopedTransactions;
-    return canSeeAllSales ? filterByChannel(bySales, channelFilter) : bySales;
-  }, [canSeeAllSales, scopedTransactions, selectedSalesId, channelFilter]);
+    return canSeeAllSales
+      ? filterByChannel(bySales, channelFilter, bazaarOwnerIds)
+      : bySales;
+  }, [canSeeAllSales, scopedTransactions, selectedSalesId, channelFilter, bazaarOwnerIds]);
 
   const availableMonths = useMemo(() => {
     const unique = new Set<string>();
@@ -195,21 +200,21 @@ export function ReceiptsPage() {
       const receiptsRows = filtered.map((trx) => {
         const totalQty = trx.items.reduce((sum, item) => sum + item.qty, 0);
         return {
-          'Receipt No.': trx.receiptNo,
-          'Date & Time': new Date(trx.createdAt).toLocaleString('en-GB'),
+          'No. Struk': trx.receiptNo,
+          'Tanggal & Waktu': new Date(trx.createdAt).toLocaleString('id-ID'),
           Sales: salesNameOf(trx),
-          Customer: trx.customerName ?? '',
-          'Items Purchased': formatPurchasedItemsSummary(trx),
+          'Pelanggan': trx.customerName ?? '',
+          'Item Dibeli': formatPurchasedItemsSummary(trx),
           'Total Qty': totalQty,
-          Payment: trx.payments.map((p) => p.method.toUpperCase()).join(', '),
+          'Pembayaran': trx.payments.map((p) => p.method.toUpperCase()).join(', '),
           Subtotal: trx.subtotal,
-          Discount: trx.discountTotal,
-          Tax: trx.taxAmount,
+          'Diskon': trx.discountTotal,
+          'Pajak': trx.taxAmount,
           Total: trx.total,
-          'Amount Paid': getAmountPaid(trx),
-          'Amount Due': getAmountDue(trx),
+          'Jumlah Dibayar': getAmountPaid(trx),
+          'Sisa Tagihan': getAmountDue(trx),
           Status: paymentStateLabel(getPaymentState(trx)),
-          Note: trx.note ?? '',
+          'Catatan': trx.note ?? '',
         };
       });
 
@@ -220,19 +225,19 @@ export function ReceiptsPage() {
             lineGrossOf(item) - item.discountAmount
           );
           return {
-            'Receipt No.': trx.receiptNo,
-            'Date & Time': new Date(trx.createdAt).toLocaleString('en-GB'),
+            'No. Struk': trx.receiptNo,
+            'Tanggal & Waktu': new Date(trx.createdAt).toLocaleString('id-ID'),
             Sales: salesNameOf(trx),
-            Customer: trx.customerName ?? '',
+            'Pelanggan': trx.customerName ?? '',
             Status: paymentStateLabel(getPaymentState(trx)),
-            'Item Name': item.productName,
-            Variant: item.variantName ?? '-',
+            'Nama Item': item.productName,
+            'Varian': item.variantName ?? '-',
             Qty: item.qty,
-            'Weight (kg)': item.priceUnit === 'kg' ? item.weightKg ?? 0 : '',
-            'Price Unit': item.priceUnit === 'kg' ? 'per kg' : 'per pcs',
-            'Unit Price': item.unitPrice,
-            Discount: item.discountAmount,
-            'Line Total': lineTotal,
+            'Berat (kg)': item.priceUnit === 'kg' ? item.weightKg ?? 0 : '',
+            'Satuan Harga': item.priceUnit === 'kg' ? 'per kg' : 'per pcs',
+            'Harga Satuan': item.unitPrice,
+            'Diskon': item.discountAmount,
+            'Total Baris': lineTotal,
           };
         })
       );
@@ -240,40 +245,40 @@ export function ReceiptsPage() {
       const dateStamp = new Date().toISOString().slice(0, 10);
       const workbook = buildExcelWorkbook([
         {
-          name: 'Receipts',
+          name: 'Struk',
           columns: [
-            { header: 'Receipt No.', width: 22 },
-            { header: 'Date & Time', width: 22 },
+            { header: 'No. Struk', width: 22 },
+            { header: 'Tanggal & Waktu', width: 22 },
             { header: 'Sales', width: 18 },
-            { header: 'Customer', width: 22 },
-            { header: 'Items Purchased', width: 45 },
+            { header: 'Pelanggan', width: 22 },
+            { header: 'Item Dibeli', width: 45 },
             { header: 'Total Qty', width: 12 },
-            { header: 'Payment', width: 14 },
+            { header: 'Pembayaran', width: 14 },
             { header: 'Subtotal', width: 14 },
-            { header: 'Discount', width: 14 },
-            { header: 'Tax', width: 12 },
+            { header: 'Diskon', width: 14 },
+            { header: 'Pajak', width: 12 },
             { header: 'Total', width: 16 },
-            { header: 'Amount Paid', width: 16 },
-            { header: 'Amount Due', width: 16 },
+            { header: 'Jumlah Dibayar', width: 16 },
+            { header: 'Sisa Tagihan', width: 16 },
             { header: 'Status', width: 16 },
-            { header: 'Note', width: 24 },
+            { header: 'Catatan', width: 24 },
           ],
           rows: receiptsRows,
         },
         {
-          name: 'Purchased Items',
+          name: 'Item Dibeli',
           columns: [
-            { header: 'Receipt No.', width: 22 },
-            { header: 'Date & Time', width: 22 },
+            { header: 'No. Struk', width: 22 },
+            { header: 'Tanggal & Waktu', width: 22 },
             { header: 'Sales', width: 18 },
-            { header: 'Customer', width: 22 },
+            { header: 'Pelanggan', width: 22 },
             { header: 'Status', width: 14 },
-            { header: 'Item Name', width: 28 },
-            { header: 'Variant', width: 18 },
+            { header: 'Nama Item', width: 28 },
+            { header: 'Varian', width: 18 },
             { header: 'Qty', width: 10 },
-            { header: 'Unit Price', width: 14 },
-            { header: 'Discount', width: 14 },
-            { header: 'Line Total', width: 16 },
+            { header: 'Harga Satuan', width: 14 },
+            { header: 'Diskon', width: 14 },
+            { header: 'Total Baris', width: 16 },
           ],
           rows: lineItemsRows,
         },
@@ -281,8 +286,8 @@ export function ReceiptsPage() {
       await downloadExcelWorkbook(workbook, `receipts-${dateStamp}.xlsx`);
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : 'Unexpected export error.';
-      window.alert(`Failed to export receipts: ${message}`);
+        error instanceof Error ? error.message : 'Terjadi kesalahan saat ekspor.';
+      window.alert(`Gagal mengekspor struk: ${message}`);
     } finally {
       setExporting(false);
     }
@@ -368,7 +373,7 @@ export function ReceiptsPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex items-center gap-2">
           <Receipt className="h-5 w-5 text-emerald-600" />
-          <h1 className="text-lg font-bold text-slate-900">Receipts</h1>
+          <h1 className="text-lg font-bold text-slate-900">Struk</h1>
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
@@ -387,13 +392,13 @@ export function ReceiptsPage() {
             <select
               value={paymentFilter}
               onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter)}
-              aria-label="Filter by payment status"
+              aria-label="Filter status pembayaran"
               className="bg-transparent font-medium text-slate-800 focus:outline-none"
             >
-              <option value="all">All Status</option>
-              <option value="due">Not Paid / Partial</option>
-              <option value="paid">Paid</option>
-              <option value="refunded">Refunded / Cancelled</option>
+              <option value="all">Semua Status</option>
+              <option value="due">Belum Lunas / Sebagian</option>
+              <option value="paid">Lunas</option>
+              <option value="refunded">Refund / Dibatalkan</option>
             </select>
           </label>
 
@@ -402,10 +407,10 @@ export function ReceiptsPage() {
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              aria-label="Filter by month and year"
+              aria-label="Filter bulan dan tahun"
               className="bg-transparent font-medium text-slate-800 focus:outline-none"
             >
-              <option value="all">All Months</option>
+              <option value="all">Semua Bulan</option>
               {availableMonths.map((monthKey) => (
                 <option key={monthKey} value={monthKey}>
                   {formatMonthYearLabel(monthKey)}
@@ -420,7 +425,7 @@ export function ReceiptsPage() {
               type="text"
               value={searchReceipt}
               onChange={(e) => setSearchReceipt(e.target.value)}
-              placeholder="Search receipt no., customer or item..."
+              placeholder="Cari no. struk, pelanggan, atau item..."
               className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs focus:border-emerald-500 focus:outline-none"
             />
           </div>
@@ -432,14 +437,14 @@ export function ReceiptsPage() {
             className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
+            <span>{exporting ? 'Mengekspor...' : 'Ekspor Excel'}</span>
           </button>
         </div>
       </div>
 
       {groupedByMonth.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-xs text-slate-400 shadow-2xs">
-          No receipts recorded yet.
+          Belum ada struk.
         </div>
       ) : (
         <div className="space-y-5">
@@ -491,14 +496,14 @@ export function ReceiptsPage() {
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50/50 text-slate-500">
-                        <th className="px-4 py-2.5">Receipt No.</th>
-                        <th className="px-4 py-2.5">Date &amp; Time</th>
+                        <th className="px-4 py-2.5">No. Struk</th>
+                        <th className="px-4 py-2.5">Tanggal &amp; Waktu</th>
                         {canSeeAllSales && (
                           <th className="px-4 py-2.5">Sales</th>
                         )}
-                        <th className="px-4 py-2.5">Customer</th>
-                        <th className="px-4 py-2.5">Purchased Items</th>
-                        <th className="px-4 py-2.5">Payment</th>
+                        <th className="px-4 py-2.5">Pelanggan</th>
+                        <th className="px-4 py-2.5">Item Dibeli</th>
+                        <th className="px-4 py-2.5">Pembayaran</th>
                         <th className="px-4 py-2.5">Total</th>
                         <th className="px-4 py-2.5">Status</th>
                       </tr>
@@ -525,14 +530,14 @@ export function ReceiptsPage() {
                           >
                             <td className="px-4 py-3 font-semibold text-slate-900">
                               {trx.receiptNo}
-                              {trx.channel === 'bazaar' && (
+                              {transactionChannelOf(trx, bazaarOwnerIds) === 'bazaar' && (
                                 <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
-                                  Bazaar
+                                  Bazar
                                 </span>
                               )}
                             </td>
                             <td className="px-4 py-3 text-slate-600">
-                              {new Date(trx.createdAt).toLocaleString('en-GB')}
+                              {new Date(trx.createdAt).toLocaleString('id-ID')}
                             </td>
                             {canSeeAllSales && (
                               <td className="px-4 py-3 font-medium text-slate-700">
@@ -549,7 +554,7 @@ export function ReceiptsPage() {
                                 {formatPurchasedItemsSummary(trx)}
                               </p>
                               <span className="text-[11px] text-slate-400">
-                                {totalQty} {totalQty === 1 ? 'item' : 'items'}
+                                {totalQty} item
                               </span>
                             </td>
                             <td className="px-4 py-3 uppercase text-slate-600">
@@ -572,7 +577,7 @@ export function ReceiptsPage() {
                               </span>
                               {getAmountDue(trx) > 0 && (
                                 <p className="mt-1 text-[11px] whitespace-nowrap text-amber-700">
-                                  Due {formatCurrency(getAmountDue(trx))}
+                                  Sisa {formatCurrency(getAmountDue(trx))}
                                 </p>
                               )}
                             </td>
@@ -587,8 +592,8 @@ export function ReceiptsPage() {
                 {items.length > PAGE_SIZE && (
                   <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-4 py-2.5 text-xs">
                     <span className="text-[11px] text-slate-500">
-                      Showing {startIndex + 1}–
-                      {Math.min(startIndex + PAGE_SIZE, items.length)} of{' '}
+                      Menampilkan {startIndex + 1}–
+                      {Math.min(startIndex + PAGE_SIZE, items.length)} dari{' '}
                       {items.length}
                     </span>
 
@@ -602,7 +607,7 @@ export function ReceiptsPage() {
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
-                        <span>Prev</span>
+                        <span>Sebelumnya</span>
                       </button>
 
                       <span className="px-2 text-[11px] font-semibold text-slate-700">
@@ -617,7 +622,7 @@ export function ReceiptsPage() {
                         }
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        <span>Next</span>
+                        <span>Berikutnya</span>
                         <ChevronRight className="h-3.5 w-3.5" />
                       </button>
                     </div>
@@ -645,7 +650,7 @@ export function ReceiptsPage() {
                   {selectedTrx.receiptNo}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {new Date(selectedTrx.createdAt).toLocaleString('en-GB')}
+                  {new Date(selectedTrx.createdAt).toLocaleString('id-ID')}
                   {' • '}
                   {salesNameOf(selectedTrx)}
                 </p>
@@ -653,7 +658,7 @@ export function ReceiptsPage() {
               <button
                 type="button"
                 onClick={() => setSelectedTrx(null)}
-                aria-label="Close receipt"
+                aria-label="Tutup struk"
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
@@ -686,7 +691,7 @@ export function ReceiptsPage() {
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
                   >
                     <Wallet className="h-3.5 w-3.5" />
-                    <span>Register Payment</span>
+                    <span>Catat Pembayaran</span>
                   </button>
                 )
               )}
@@ -712,10 +717,10 @@ export function ReceiptsPage() {
                   )}
                   <span>
                     {refundingId === selectedTrx.id
-                      ? 'Processing...'
+                      ? 'Memproses...'
                       : getAmountPaid(selectedTrx) > 0
                         ? 'Refund'
-                        : 'Cancel Invoice'}
+                        : 'Batalkan Invoice'}
                   </span>
                 </button>
               )}

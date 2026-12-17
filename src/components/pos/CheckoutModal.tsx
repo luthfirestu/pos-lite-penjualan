@@ -153,14 +153,14 @@ export function CheckoutModal({
             )}
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                {isUnpaid ? 'Quotation Created' : 'Payment Completed'}
+                {isUnpaid ? 'Penawaran Dibuat' : 'Pembayaran Selesai'}
               </h3>
               <p className="text-xs text-slate-500">
-                Receipt No: <span className="font-semibold">{trx.receiptNo}</span>
+                No. Struk: <span className="font-semibold">{trx.receiptNo}</span>
               </p>
               {isUnpaid && (
                 <p className="text-[11px] text-amber-700">
-                  Once the customer pays, confirm it from the Receipts page (Register Payment).
+                  Setelah pelanggan membayar, konfirmasi dari halaman Receipts (Catat Pembayaran).
                 </p>
               )}
             </div>
@@ -180,7 +180,7 @@ export function CheckoutModal({
               }}
               className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
             >
-              New Order
+              Pesanan Baru
             </button>
           </div>
         </div>
@@ -228,7 +228,7 @@ export function CheckoutModal({
     } else if (mode === 'single') {
       if (selectedMethod === 'cash') {
         if (numericCash < totals.total) {
-          setErrorMsg('Cash tendered is less than total amount.');
+          setErrorMsg('Uang diterima kurang dari total.');
           return;
         }
         finalPayments = [
@@ -251,11 +251,11 @@ export function CheckoutModal({
     } else {
       const validRows = splitRows.filter((r) => (Number(r.amount) || 0) > 0);
       if (validRows.length === 0) {
-        setErrorMsg('Enter at least one payment amount.');
+        setErrorMsg('Masukkan minimal satu jumlah pembayaran.');
         return;
       }
       if (splitPaidTotal < totals.total) {
-        setErrorMsg('Split payment total is less than total amount.');
+        setErrorMsg('Total pembayaran split kurang dari total.');
         return;
       }
       finalPayments = validRows.map((r) => ({
@@ -274,7 +274,7 @@ export function CheckoutModal({
       });
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to process payment.'
+        err instanceof Error ? err.message : 'Gagal memproses pembayaran.'
       );
     } finally {
       setIsSubmitting(false);
@@ -285,12 +285,12 @@ export function CheckoutModal({
     <div className="flex w-full flex-col items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-center">
       {qrisLoadError ? (
         <div className="flex min-h-48 w-full items-center justify-center rounded-xl border border-dashed border-rose-200 bg-rose-50/60 p-3 text-xs font-medium text-rose-600">
-          QRIS image not found ({qrisImageUrl})
+          Gambar QRIS tidak ditemukan ({qrisImageUrl})
         </div>
       ) : (
         <img
           src={qrisImageUrl}
-          alt="QRIS Payment Code"
+          alt="Kode Pembayaran QRIS"
           onError={() => setQrisLoadError(true)}
           className="h-auto w-full rounded-xl border border-slate-200 bg-white object-contain p-1.5"
         />
@@ -308,9 +308,9 @@ export function CheckoutModal({
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Checkout</h3>
+            <h3 className="text-base font-bold text-slate-900">Pembayaran</h3>
             <p className="text-xs text-slate-500">
-              Total Due:{' '}
+              Total tagihan:{' '}
               <span className="font-bold text-emerald-700">
                 {formatCurrency(totals.total)}
               </span>
@@ -336,7 +336,7 @@ export function CheckoutModal({
                 : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            Single Payment
+            Bayar Sekaligus
           </button>
           <button
             type="button"
@@ -348,7 +348,7 @@ export function CheckoutModal({
             }`}
           >
             <Split className="h-3.5 w-3.5" />
-            <span>Split Payment</span>
+            <span>Bayar Split</span>
           </button>
           <button
             type="button"
@@ -360,21 +360,21 @@ export function CheckoutModal({
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            <span>Quotation</span>
+            <span>Penawaran</span>
           </button>
         </div>
 
         {mode === 'quotation' ? (
           <div className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-            <p className="font-semibold">Create a quotation (Not Paid)</p>
+            <p className="font-semibold">Buat penawaran (Belum Dibayar)</p>
             <p className="text-amber-800">
-              The quotation (with the QRIS code) can be downloaded and sent to the
-              customer. Once the customer pays, confirm it from the Receipts page
-              using <span className="font-semibold">Register Payment</span> — it
-              then becomes an invoice.
+              Penawaran (beserta kode QRIS) bisa diunduh dan dikirim ke pelanggan.
+              Setelah pelanggan membayar, konfirmasi dari halaman Receipts lewat{' '}
+              <span className="font-semibold">Catat Pembayaran</span> — penawaran
+              lalu menjadi invoice.
             </p>
             <div className="flex justify-between border-t border-amber-200 pt-2 font-semibold">
-              <span>Amount Due</span>
+              <span>Sisa Tagihan</span>
               <span>{formatCurrency(totals.total)}</span>
             </div>
           </div>
@@ -391,7 +391,7 @@ export function CheckoutModal({
                 }`}
               >
                 <Banknote className="h-4 w-4" />
-                <span>Cash</span>
+                <span>Tunai</span>
               </button>
               <button
                 type="button"
@@ -410,7 +410,7 @@ export function CheckoutModal({
             {selectedMethod === 'cash' ? (
               <div className="space-y-2">
                 <label className="block text-xs font-medium text-slate-600">
-                  Cash Tendered
+                  Uang Diterima
                 </label>
                 <input
                   type="number"
@@ -427,13 +427,13 @@ export function CheckoutModal({
                       className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                     >
                       {amt === totals.total && totals.total > 0
-                        ? `Exact (${formatCurrency(amt)})`
+                        ? `Uang pas (${formatCurrency(amt)})`
                         : formatCurrency(amt)}
                     </button>
                   ))}
                 </div>
                 <div className="flex justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs">
-                  <span className="text-slate-500">Change</span>
+                  <span className="text-slate-500">Kembalian</span>
                   <span className="font-bold text-emerald-700">
                     {formatCurrency(cashChange)}
                   </span>
@@ -445,13 +445,13 @@ export function CheckoutModal({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-600">
-                    Reference No (optional)
+                    No. Referensi (opsional)
                   </label>
                   <input
                     type="text"
                     value={referenceNo}
                     onChange={(e) => setReferenceNo(e.target.value)}
-                    placeholder="Enter approval / trace code..."
+                    placeholder="Masukkan kode approval / trace..."
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
@@ -472,7 +472,7 @@ export function CheckoutModal({
                   }}
                   className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800"
                 >
-                  <option value="cash">Cash</option>
+                  <option value="cash">Tunai</option>
                   <option value="qris">QRIS</option>
                 </select>
                 <input
@@ -508,7 +508,7 @@ export function CheckoutModal({
               className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Add Payment Split</span>
+              <span>Tambah Pembayaran Split</span>
             </button>
           </div>
         )}
@@ -525,7 +525,7 @@ export function CheckoutModal({
             onClick={onClose}
             className="flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Cancel
+            Batal
           </button>
           <button
             type="button"
@@ -534,10 +534,10 @@ export function CheckoutModal({
             className="flex-1 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
           >
             {isSubmitting
-              ? 'Processing...'
+              ? 'Memproses...'
               : mode === 'quotation'
-                ? 'Create Quotation'
-                : 'Confirm Payment'}
+                ? 'Buat Penawaran'
+                : 'Konfirmasi Pembayaran'}
           </button>
         </div>
       </div>

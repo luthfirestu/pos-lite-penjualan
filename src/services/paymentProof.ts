@@ -18,7 +18,7 @@ const MAX_INPUT_BYTES = 25 * 1024 * 1024;
 function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('Failed to compress image.'))),
+      (blob) => (blob ? resolve(blob) : reject(new Error('Gagal mengompres gambar.'))),
       'image/jpeg',
       quality
     );
@@ -43,10 +43,10 @@ async function loadImage(file: Blob): Promise<HTMLImageElement> {
  */
 export async function compressProofImage(file: File): Promise<Blob> {
   if (!file.type.startsWith('image/')) {
-    throw new Error('Please choose an image file.');
+    throw new Error('Pilih file gambar.');
   }
   if (file.size > MAX_INPUT_BYTES) {
-    throw new Error('Image is too large (max 25 MB).');
+    throw new Error('Gambar terlalu besar (maks 25 MB).');
   }
 
   const img = await loadImage(file);
@@ -58,7 +58,7 @@ export async function compressProofImage(file: File): Promise<Blob> {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Failed to compress image.');
+  if (!ctx) throw new Error('Gagal mengompres gambar.');
   // Latar putih: PNG transparan tidak jadi hitam saat diubah ke JPEG.
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
@@ -137,7 +137,7 @@ export async function uploadPendingProofs(
 
     if (error && !isAlreadyExistsError(error)) {
       result.failed += 1;
-      result.lastError = `Payment proof upload failed: ${error.message}`;
+      result.lastError = `Gagal mengunggah bukti bayar: ${error.message}`;
       await db.paymentProofs.update(proof.path, {
         uploadStatus: 'error',
         errorMessage: error.message,

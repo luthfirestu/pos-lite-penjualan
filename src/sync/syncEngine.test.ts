@@ -135,7 +135,7 @@ describe('sync behavior', () => {
       pulled: 0,
       failed: 0,
       skipped: true,
-      message: 'The device is offline.',
+      message: 'Perangkat sedang offline.',
     });
     expect(await db.syncQueue.count()).toBe(0);
   });

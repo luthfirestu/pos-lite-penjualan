@@ -1,5 +1,11 @@
 import type { PaymentMethod, PriceUnit, TransactionRecord } from '../db/schema';
 import { lineGrossOf, lineQtyLabel } from './lineAmount';
+import { FREE_ITEM_LABELS, freeTypeOf } from './freeItem';
+
+function freeLabelOf(item: TransactionRecord['items'][number]): string | undefined {
+  const type = freeTypeOf(item);
+  return type ? `Item ${FREE_ITEM_LABELS[type]}` : undefined;
+}
 import {
   getAmountDue,
   getAmountPaid,
@@ -14,8 +20,8 @@ export const INVOICE_COMPANY = {
   logoUrl: '/logo-ny.jpg',
   qrisImageUrl: '/qris-ny.jpg',
   qrisInstruction:
-    'Scan the QRIS code with any e-wallet or mobile banking app to pay.',
-  footerNote: 'Thank you for your purchase!',
+    'Scan kode QRIS dengan e-wallet atau mobile banking untuk membayar.',
+  footerNote: 'Terima kasih atas pembelian Anda!',
 };
 
 export interface InvoiceLine {
@@ -31,6 +37,8 @@ export interface InvoiceLine {
   amount: number;
   discountAmount: number;
   isBonus: boolean;
+  /** Label barang gratis, mis. "Tester item". Kosong untuk baris berbayar. */
+  freeLabel?: string;
 }
 
 export interface InvoicePayment {
@@ -49,7 +57,7 @@ export type DocumentKind = 'invoice' | 'quotation';
 export interface InvoiceData {
   /** Quotation = belum ada pembayaran sama sekali; jadi invoice setelah dibayar. */
   kind: DocumentKind;
-  /** "Invoice" / "Quotation" untuk judul dokumen. */
+  /** "Invoice" / "Penawaran" untuk judul dokumen. */
   kindLabel: string;
   number: string;
   date: Date;
@@ -81,7 +89,7 @@ export function formatCurrency(value: number): string {
 }
 
 export function formatInvoiceDate(date: Date): string {
-  return date.toLocaleString('en-GB', {
+  return date.toLocaleString('id-ID', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -93,13 +101,13 @@ export function formatInvoiceDate(date: Date): string {
 export function paymentMethodLabel(method: PaymentMethod): string {
   switch (method) {
     case 'cash':
-      return 'Cash';
+      return 'Tunai';
     case 'qris':
       return 'QRIS';
     case 'transfer':
-      return 'Bank Transfer';
+      return 'Transfer Bank';
     case 'card':
-      return 'Card';
+      return 'Kartu';
     default:
       return String(method).toUpperCase();
   }
@@ -112,7 +120,7 @@ export function buildInvoiceData(
   const lines: InvoiceLine[] = trx.items.map((item) => {
     const details: string[] = [];
     if (item.modifierName) details.push(item.modifierName);
-    if (item.note) details.push(`Note: ${item.note}`);
+    if (item.note) details.push(`Catatan: ${item.note}`);
     return {
       key: item.lineId,
       description: item.variantName
@@ -126,6 +134,7 @@ export function buildInvoiceData(
       amount: lineGrossOf(item),
       discountAmount: Math.max(0, item.discountAmount),
       isBonus: Boolean(item.isBonus),
+      freeLabel: freeLabelOf(item),
     };
   });
 
@@ -144,7 +153,7 @@ export function buildInvoiceData(
 
   return {
     kind,
-    kindLabel: kind === 'quotation' ? 'Quotation' : 'Invoice',
+    kindLabel: kind === 'quotation' ? 'Penawaran' : 'Invoice',
     number: trx.receiptNo,
     date: new Date(trx.createdAt),
     salesName: salesName ?? trx.salesName ?? '-',
@@ -173,7 +182,7 @@ export function showsQrisPayment(invoice: InvoiceData): boolean {
 
 export function formatPaidDate(iso: string | undefined, fallback: Date): string {
   const date = iso ? new Date(iso) : fallback;
-  return date.toLocaleDateString('en-GB', {
+  return date.toLocaleDateString('id-ID', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
